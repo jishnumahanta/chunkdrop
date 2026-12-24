@@ -1,0 +1,15 @@
+{
+  "name": "chunkdrop",
+  "owner": {
+    "name": "Jishnu Mahanta",
+    "url": "https://jishnumahanta.in"
+  },
+  "description": "Upload videos over 10 MB through Claude in Chrome.",
+  "plugins": [
+    {
+      "name": "chunkdrop",
+      "source": "./",
+      "description": "Puts a video of any size the site allows into a web page's upload box through Claude in Chrome, in parts under the 10 MB per-call cap, verified and joined back into the original inside the page."
+    }
+  ]
+}

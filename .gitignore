@@ -1,0 +1,5 @@
+big-upload-parts/
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/

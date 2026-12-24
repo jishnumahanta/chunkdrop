@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>big-video-upload self-test</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 52rem; }
+  [role=dialog] { border: 2px solid #333; padding: 1rem; margin: 1rem 0; border-radius: 8px; }
+  #drop { border: 2px dashed #888; padding: 2rem; text-align: center; margin: 1rem 0; }
+  #result { white-space: pre-wrap; background: #f4f4f4; padding: .75rem; border-radius: 6px; min-height: 3em; }
+  video { max-width: 100%; max-height: 240px; display: block; margin-top: .5rem; }
+  .hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+</style>
+</head>
+<body>
+<h1>big-video-upload self-test</h1>
+<p>This page acts like a social site's upload dialog. It never sends anything anywhere. Ask Claude to use the
+big-video-upload skill on a video here, then check that the name, size and SHA-256 below match what
+<code>prepare_parts.py</code> printed, and that the video plays.</p>
+
+<!-- A decoy that only takes images, like a profile-photo input; the skill must not pick it. -->
+<input type="file" id="avatar" accept="image/png,image/jpeg" class="hidden" aria-label="profile photo">
+
+<div role="dialog" aria-label="Create new post">
+  <strong>Create new post</strong>
+  <p>Drag photos and videos here, or select from computer.</p>
+  <button type="button" onclick="document.getElementById('site-upload').click()">Select from computer</button>
+  <!-- The real target: hidden, like Instagram's and X's. -->
+  <input type="file" id="site-upload" accept="image/jpeg,image/png,video/mp4,video/quicktime" multiple class="hidden" data-testid="fileInput">
+</div>
+
+<div id="drop">Drop zone (for drop mode)</div>
+<div id="extra"></div>
+
+<h2>What the "site" received</h2>
+<div id="result">nothing yet</div>
+<video id="preview" controls muted></video>
+
+<script>
+  // Behaves like a React app: one delegated listener on the document, not on the input.
+  const out = document.getElementById("result");
+  const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+  async function received(file, how) {
+    out.textContent = `received via ${how}: ${file.name}\nsize: ${file.size} bytes\ntype: ${file.type}\nsha256: hashing...`;
+    const digest = hex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+    const v = document.getElementById("preview");
+    v.src = URL.createObjectURL(file);
+    const dur = await new Promise((res) => {
+      v.onloadedmetadata = () => res(v.duration.toFixed(2) + " s, " + v.videoWidth + "x" + v.videoHeight);
+      v.onerror = () => res("could not decode (" + (v.error && v.error.code) + ")");
+      setTimeout(() => res("no metadata after 15 s"), 15000);
+    });
+    out.textContent = `received via ${how}: ${file.name}\nsize: ${file.size} bytes\ntype: ${file.type}\nsha256: ${digest}\nplayback: ${dur}`;
+    out.dataset.done = "1";
+    out.dataset.sha256 = digest;
+    out.dataset.name = file.name;
+    out.dataset.how = how;
+  }
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.type === "file" && !t.closest("#bvu-staging") && t.files[0]) {
+      received(t.files[0], "input#" + t.id);
+    }
+  });
+  const drop = document.getElementById("drop");
+  drop.addEventListener("dragover", (e) => e.preventDefault());
+  drop.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) received(e.dataTransfer.files[0], "drop"); });
+
+  // Extra layouts for the automated test: #layout=two-inputs or #layout=shadow
+  const layout = new URLSearchParams(location.search || location.hash.slice(1)).get("layout");
+  if (layout === "two-inputs") {
+    document.querySelector('[role=dialog]').removeAttribute("role");
+    const second = document.createElement("input");
+    second.type = "file"; second.id = "second-video"; second.accept = "video/*"; second.className = "hidden";
+    document.getElementById("extra").appendChild(second);
+  } else if (layout === "shadow") {
+    document.querySelector('[role=dialog]').remove();
+    const host = document.createElement("div");
+    host.id = "shadow-host";
+    document.getElementById("extra").appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<div role="dialog" aria-label="composer"><input type="file" id="shadow-upload" accept="video/*"></div>';
+    root.addEventListener("change", (e) => { const t = e.composedPath()[0]; if (t.files && t.files[0]) received(t.files[0], "shadow input#" + t.id); });
+  }
+</script>
+</body>
+</html>
