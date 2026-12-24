@@ -2,7 +2,7 @@
 
 Upload videos bigger than 10 MB through **Claude in Chrome**, at full quality.
 
-> **Status: early release (0.1.0).** Tested so far only in Chromium 156 (Electron) with a stand-in for the extension's upload tool, not yet with the real Claude in Chrome extension or on the live sites. Reports welcome in Issues.
+> **Status: early release (0.1.0).** Tested in Chromium 156 with a stand-in for the extension's upload tool, and once with the real Claude in Chrome extension on one live site, Meta Business Suite, partly by hand (see [Status and limits](#status-and-limits)). Reports welcome in Issues.
 
 Claude in Chrome's `file_upload` tool sends a file's bytes to the browser in one message,
 and that message is capped at 10 MB ([Claude Code docs](https://code.claude.com/docs/en/chrome):
@@ -22,6 +22,7 @@ ChunkDrop is a skill that keeps the original file:
    normal checks.
 3. A snippet in the page checks every part against its checksum, joins them with
    `new File([...])`, and gives the file to the site's own upload input (or drop zone).
+   Some sites make that input only when their upload button is clicked; click mode handles those.
 4. The site uploads the file itself, exactly as if you had picked it by hand. Claude
    stops before **Post / Share** and asks you.
 
@@ -31,7 +32,11 @@ ChunkDrop is a skill that keeps the original file:
   and the snippets into `./big-upload-parts/`; `fit_video.py` calls your local `ffmpeg`.
 - Three JavaScript snippets run in the tab you're uploading from, through Claude in
   Chrome's `javascript_tool`: one adds the temporary inputs, one verifies and joins the
-  parts and attaches the file, one removes the temporary inputs.
+  parts and attaches the file, one removes the temporary inputs. For several videos on one
+  page, `install.js` adds the same functions once and each video needs only short calls.
+- In click mode the second snippet also clicks the one button you name. For up to 3 seconds it
+  replaces `click` and `showPicker` on the page's inputs, so that a file input is caught
+  instead of opening the system picker, then puts the originals back, also after an error.
 - Nothing is sent to any server by ChunkDrop. The only upload is the one the site itself
   makes after the file is in its upload box.
 
@@ -57,6 +62,23 @@ the session's own folder, and the parts are written to `./big-upload-parts/` the
 Claude splits the file, opens the composer, sends the parts, joins them in the page,
 checks the site's preview, fills in the caption and waits for your yes before posting.
 
+### Sites that make their file input on click
+
+Meta Business Suite's reel form has no file input until **Add video** is clicked. Name the button:
+
+```bash
+python3 skills/big-video-upload/scripts/prepare_parts.py reel.mp4 --mode click --click-text "Add video"
+```
+
+or, with the parts already sent, set the line near the top of `assemble.js` (or `assemble.call.js`):
+
+```js
+const OVERRIDES = { mode: "click", clickText: "Add video" };
+```
+
+`--click-selector` / `clickSelector` takes a CSS selector instead. It clicks only if exactly
+one visible button matches, respects the input's `accept`, and asks when several inputs open.
+
 ### Try it safely first
 
 ```bash
@@ -65,17 +87,24 @@ cd tests && python3 -m http.server 8765
 
 Then: *"Use the big-video-upload skill to upload myclip.mp4 on http://localhost:8765/selftest.html"*.
 The test page shows the name, size, SHA-256 and whether the video plays. The SHA-256 must
-match the one `prepare_parts.py` printed. Nothing leaves your computer.
+match the one `prepare_parts.py` printed. Nothing leaves your computer. For click mode, open
+`http://localhost:8765/selftest.html#layout=click-own`, whose button is **Add video**.
 
 ## Status and limits
 
-- **Tested:** in Chromium 156 (Electron 45) on Linux, with the DevTools protocol standing
-  in for the extension's `file_upload`. 8 of 8 cases pass on a 30 MB (9 parts) and a 174 MB
-  (22 parts) video: byte-identical file, correct name and type, video plays. Auto-detect
-  skips image-only inputs, works inside shadow roots and drop zones, asks when two inputs
-  could match, and refuses a missing or swapped part. Run `tests/run_tests.sh` to repeat it.
-- **Not yet tested with the real Claude in Chrome extension or on the live sites.** Please
-  open an issue with what you find.
+- **Tested automatically:** 28 of 28 cases pass in headless Chromium 156 on macOS, with the
+  DevTools protocol standing in for the extension's `file_upload`, on 37.6 MB (5 and 11
+  parts) and 78.4 MB (10 parts) videos: byte-identical file, correct name and type, video
+  plays. They cover auto-detect, shadow roots, drop zones, refusing missing or swapped
+  parts, click mode (including that the page's own `click` is put back every time), and six
+  videos in a row on one page, with a new input each time and with one input reused. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
+  The first release also passed its 8 cases on Linux (Electron 45) with a 174 MB video.
+- **Tested on a live site:** once, on Meta Business Suite's reel form with the real Claude in
+  Chrome extension and a 29.6 MB video. Splitting, staging, four 8 MiB `file_upload` calls,
+  the checks and joining worked. The first release then found no file input; catching the input
+  on click, done by hand, got the file accepted and uploaded to 100%.
+- **Not yet tested:** click mode's own code and the short calls on a live site, and
+  Instagram, LinkedIn, X and Threads at all. Please open an issue with what you find.
 - **Timeouts:** some extension builds time out on large single messages
   ([#118543](https://github.com/anthropics/claude-code/issues/118543)). Use `--chunk-mb 4`
   or `--chunk-mb 1` if that happens.
@@ -99,7 +128,7 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer.
 .claude-plugin/plugin.json       plugin manifest
 .claude-plugin/marketplace.json  lets the repo act as its own Claude Code marketplace
 skills/big-video-upload/         the skill: SKILL.md, scripts/, browser/
-tests/                           self-test page and the automated Chromium test
+tests/                           self-test page and the automated Chrome test
 ```
 
 ## License

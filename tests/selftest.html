@@ -39,6 +39,7 @@ big-video-upload skill on a video here, then check that the name, size and SHA-2
 <script>
   // Behaves like a React app: one delegated listener on the document, not on the input.
   const out = document.getElementById("result");
+  let delegated = true;
   const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
   async function received(file, how) {
     out.textContent = `received via ${how}: ${file.name}\nsize: ${file.size} bytes\ntype: ${file.type}\nsha256: hashing...`;
@@ -55,10 +56,11 @@ big-video-upload skill on a video here, then check that the name, size and SHA-2
     out.dataset.sha256 = digest;
     out.dataset.name = file.name;
     out.dataset.how = how;
+    out.dataset.count = String(1 + Number(out.dataset.count || 0));
   }
   document.addEventListener("change", (e) => {
     const t = e.target;
-    if (t instanceof HTMLInputElement && t.type === "file" && !t.closest("#bvu-staging") && t.files[0]) {
+    if (delegated && t instanceof HTMLInputElement && t.type === "file" && !t.closest("#bvu-staging") && t.files[0]) {
       received(t.files[0], "input#" + t.id);
     }
   });
@@ -66,7 +68,9 @@ big-video-upload skill on a video here, then check that the name, size and SHA-2
   drop.addEventListener("dragover", (e) => e.preventDefault());
   drop.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) received(e.dataTransfer.files[0], "drop"); });
 
-  // Extra layouts for the automated test: #layout=two-inputs or #layout=shadow
+  // Extra layouts for the automated test: #layout=two-inputs, #layout=shadow,
+  // or one of the click-* layouts, where no usable input exists until "Add video" is clicked
+  // (like Meta Business Suite's reel form). To try click mode by hand: #layout=click-own
   const layout = new URLSearchParams(location.search || location.hash.slice(1)).get("layout");
   if (layout === "two-inputs") {
     document.querySelector('[role=dialog]').removeAttribute("role");
@@ -81,6 +85,35 @@ big-video-upload skill on a video here, then check that the name, size and SHA-2
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = '<div role="dialog" aria-label="composer"><input type="file" id="shadow-upload" accept="video/*"></div>';
     root.addEventListener("change", (e) => { const t = e.composedPath()[0]; if (t.files && t.files[0]) received(t.files[0], "shadow input#" + t.id); });
+  } else if (layout && layout.startsWith("click-")) {
+    const dialog = document.querySelector("[role=dialog]");
+    dialog.innerHTML = '<strong>Create reel</strong> <div role="button" tabindex="0" id="add"><span>Add video</span>\u200b</div> <div role="button" tabindex="0">Add video from library</div>';
+    const add = document.getElementById("add");
+    const make = (accept, listenOnInput) => {
+      const i = document.createElement("input");
+      i.type = "file"; i.accept = accept;
+      if (listenOnInput) i.addEventListener("change", () => { if (i.files[0]) received(i.files[0], "own listener"); });
+      return i;
+    };
+    const VIDEO = "video/mp4,video/quicktime";
+    // click-own: the site listens on the input itself. All others: only the document listener.
+    if (layout === "click-own") delegated = false;
+    let kept;   // click-reuse: one input, made on the first click and opened again every time
+    const onAdd = {
+      "click-own": () => make(VIDEO, true).click(),
+      "click-delegated": () => make(VIDEO).click(),
+      "click-reuse": () => (kept = kept || make(VIDEO)).click(),
+      "click-late": () => setTimeout(() => make(VIDEO).click(), 800),
+      "click-picker": () => make(VIDEO).showPicker(),
+      "click-nothing": () => {},
+      "click-image": () => make("image/*").click(),
+      "click-image-and-video": () => { make("image/*").click(); make(VIDEO).click(); },
+      "click-two": () => { make(VIDEO).click(); make("video/*").click(); },
+    }[layout];
+    if (onAdd) add.addEventListener("click", onAdd);
+    if (layout === "click-throws") add.click = () => { throw new Error("site broke"); };
+    if (layout === "click-label") add.outerHTML = '<label id="add">Add video<input type="file" id="in-label" accept="video/*" class="hidden"></label>';
+    if (layout === "click-two-buttons") add.after(add.cloneNode(true));
   }
 </script>
 </body>

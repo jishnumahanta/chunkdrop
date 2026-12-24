@@ -6,7 +6,8 @@ Standard library only. ffprobe is used for a short info line if it is installed.
 
   python3 prepare_parts.py VIDEO [--chunk-mb 8] [--out DIR]
                                  [--target-selector CSS | --target-index N]
-                                 [--mode input|drop --drop-selector CSS]
+                                 [--mode click --click-text LABEL | --click-selector CSS]
+                                 [--mode drop --drop-selector CSS]
   python3 prepare_parts.py --remove DIR      # delete a parts folder afterwards
 
 The parts folder must sit inside the folder Claude's session started in,
@@ -47,14 +48,68 @@ def probe(path: Path) -> str:
         return (f"{int(dur // 60)}m{dur % 60:04.1f}s, video {v.get('codec_name', '?')} "
                 f"{v.get('width', '?')}x{v.get('height', '?')}, audio {a.get('codec_name', 'none')}")
     except Exception as e:  # info only, never fatal
-        return f"ffprobe could not read it ({e.__class__.__name__})"
+        try:
+            works = subprocess.run(["ffprobe", "-version"], capture_output=True, timeout=20).returncode == 0
+        except Exception:
+            works = False
+        if not works:
+            return ("(length not shown: the ffprobe installed on this computer does not start; "
+                    "the parts are not affected. On a Mac, 'brew reinstall ffmpeg' usually fixes it)")
+        return f"(ffprobe could not read this file, {e.__class__.__name__}; is it a complete video?)"
 
 
-def render(template: Path, cfg: dict) -> str:
-    text = template.read_text()
-    if "__BVU_CONFIG__" not in text:
-        raise SystemExit(f"template {template} has no __BVU_CONFIG__ slot")
-    return text.replace("__BVU_CONFIG__", json.dumps(cfg, indent=2))
+def source(name: str) -> str:
+    return (BROWSER / f"{name}.fn.js").read_text().strip()
+
+
+def snippets(cfg: dict) -> dict:
+    """The browser code. One source per step, wrapped two ways: complete snippets
+    (stage.js, assemble.js), and install.js plus short *.call.js for many videos."""
+    full = json.dumps(cfg, indent=2)
+    small = json.dumps(cfg, separators=(",", ":"))
+    lib = "\n\n".join(source(n) for n in ("cleanup", "stage", "assemble"))
+    rev = hashlib.sha256(lib.encode()).hexdigest()[:10]
+    overrides = """  // To change the target without sending the parts again, edit this line, e.g.
+  // { mode: "click", clickText: "Add video" } or { targetIndex: 1 }
+  // or { targetSelector: "input[data-testid=fileInput]" } or { mode: "drop", dropSelector: "#drop-area" }
+  const OVERRIDES = {};
+"""
+    need = f"""  const C = window.__chunkdrop;
+  if (!C || C.rev !== "{rev}") return {{ ok: false, step: "install", problem: "ChunkDrop is not on this page (or is another version): run install.js, then this again" }};
+"""
+
+    def wrap(title: str, body: str) -> str:
+        return f"// big-video-upload: {title}\nawait (async () => {{\n{body}}})();\n"
+
+    return {
+        "stage.js": wrap("STAGE step. Run with javascript_tool.",
+                         f"{source('cleanup')}\n\n{source('stage')}\n\n  return bvuStage({full});\n"),
+        "assemble.js": wrap("ASSEMBLE step. Run with javascript_tool after every part has been sent with file_upload.",
+                            f"{overrides}\n{source('assemble')}\n\n  return bvuAssemble({full}, OVERRIDES);\n"),
+        "cleanup.js": wrap("CLEANUP step. Run once the site shows its own preview of the video.",
+                           f"{source('cleanup')}\n\n  return bvuCleanup();\n"),
+        "install.js": wrap("INSTALL, once per page load. Adds the functions only; changes nothing else on the page.",
+                           f"""{lib}
+
+  window.__chunkdrop = {{
+    rev: "{rev}",
+    stage: bvuStage,
+    cleanup: bvuCleanup,
+    // sha256 names the video this call is for, so a call left over from another video is refused.
+    assembleStaged: async (sha256, overrides) => {{
+      const cfg = document.getElementById("bvu-staging")?.bvuConfig;
+      if (!cfg) return {{ ok: false, step: "verify-parts", problems: ["nothing is staged on this page: run the stage step and send the parts"] }};
+      if (cfg.sha256 !== sha256) return {{ ok: false, step: "wrong-video", problem: `the staged video is ${{cfg.name}}, this call is for another one` }};
+      return bvuAssemble(cfg, overrides);
+    }},
+  }};
+  return {{ ok: true, installed: "{rev}" }};
+"""),
+        "stage.call.js": wrap("STAGE step (short; needs install.js).", f"{need}  return C.stage({small});\n"),
+        "assemble.call.js": wrap("ASSEMBLE step (short; needs install.js).",
+                                 f"  const OVERRIDES = {{}};\n{need}  return C.assembleStaged(\"{cfg['sha256']}\", OVERRIDES);\n"),
+        "cleanup.call.js": wrap("CLEANUP step (short; needs install.js).", f"{need}  return C.cleanup();\n"),
+    }
 
 
 def remove(folder: Path) -> None:
@@ -72,7 +127,11 @@ def main() -> None:
                     help="part size in MiB (default 8; must stay under the 10 MB per-call cap; "
                          "use 3.5 in cloud sessions, smaller if uploads time out)")
     ap.add_argument("--out", help="parts folder (default ./big-upload-parts/<video name>)")
-    ap.add_argument("--mode", choices=["input", "drop"], default="input")
+    ap.add_argument("--mode", choices=["input", "click", "drop"], default="input",
+                    help="input: the page already has a file input (default). click: the site makes it only when "
+                         "its upload button is clicked. drop: the site only takes a dragged file")
+    ap.add_argument("--click-text", help="click mode: the upload button's exact label, e.g. 'Add video'")
+    ap.add_argument("--click-selector", help="click mode: CSS selector of the upload button")
     ap.add_argument("--target-selector", help="CSS selector of the site's file input, if auto-detect picks wrong")
     ap.add_argument("--target-index", type=int, help="pick one of several candidate inputs by index")
     ap.add_argument("--drop-selector", help="CSS selector of the drop zone (drop mode)")
@@ -94,6 +153,11 @@ def main() -> None:
         raise SystemExit(f"--chunk-mb must be above 0 and below {CAP_BYTES / MIB:.2f} MiB")
     if args.mode == "drop" and not args.drop_selector:
         raise SystemExit("--mode drop needs --drop-selector")
+    has_click = bool(args.click_text or args.click_selector)
+    if args.mode == "click" and not has_click:
+        raise SystemExit("--mode click needs --click-text or --click-selector")
+    if has_click and args.mode != "click":
+        raise SystemExit("--click-text and --click-selector need --mode click")
 
     size = src.stat().st_size
     n = max(1, math.ceil(size / chunk))
@@ -134,12 +198,15 @@ def main() -> None:
         cfg["targetIndex"] = args.target_index
     if args.drop_selector:
         cfg["dropSelector"] = args.drop_selector
+    if args.click_text:
+        cfg["clickText"] = args.click_text
+    if args.click_selector:
+        cfg["clickSelector"] = args.click_selector
 
     manifest = dict(cfg, source=str(src), chunk_bytes=chunk, parts=parts)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    (out / "stage.js").write_text(render(BROWSER / "stage.template.js", cfg))
-    (out / "assemble.js").write_text(render(BROWSER / "assemble.template.js", cfg))
-    shutil.copy(BROWSER / "cleanup.js", out / "cleanup.js")
+    for name, text in snippets(cfg).items():
+        (out / name).write_text(text)
 
     try:
         out.relative_to(Path.cwd().resolve())
@@ -158,6 +225,8 @@ def main() -> None:
     for k, p in enumerate(parts, 1):
         print(f"               part {k}: {p['path']}")
     print("            3) javascript_tool: contents of assemble.js   4) screenshot   5) cleanup.js")
+    print("            several videos on one page: run install.js once, then the short stage.call.js,")
+    print("            assemble.call.js and cleanup.call.js for each video instead")
     print(f"            afterwards: python3 {Path(__file__).name} --remove {out}")
 
 

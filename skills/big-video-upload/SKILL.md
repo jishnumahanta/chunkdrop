@@ -27,7 +27,7 @@ the user had picked it by hand.
 - If the extension refuses a call outright (not a timeout), stop and tell the user; do
   not look for another way past that refusal. Offer the fallbacks at the end instead.
 - The same goes for a permission check: if Claude Code's auto-mode classifier or a
-  permission rule denies the `javascript_tool` call for `stage.js` or `assemble.js`, stop
+  permission rule denies the `javascript_tool` call for any of the snippets, stop
   and tell the user. They can approve it themselves in the default permission mode, or
   use a fallback. Never rephrase or split the snippet to get it past the check.
 
@@ -52,6 +52,9 @@ python3 <skill-dir>/scripts/prepare_parts.py "<path to video>" --chunk-mb 8
 ```
 
 - `--chunk-mb 8` is right for Claude Code / Claude desktop on a computer (cap 10 MB).
+- If the site makes its file input only when its upload button is clicked (Meta Business
+  Suite's reel form), add `--mode click --click-text "Add video"`, with the button's exact
+  label. If you don't know yet, leave it out: step 5 tells you, and nothing is sent twice.
 - Use `--chunk-mb 3.5` in a cloud session whose file_upload description says 3.8 MB.
 - If a part upload times out or the extension disconnects ("did not respond in time",
   "connection was lost"), run it again with `--chunk-mb 4`, then `--chunk-mb 1`. Some
@@ -60,17 +63,19 @@ python3 <skill-dir>/scripts/prepare_parts.py "<path to video>" --chunk-mb 8
   user if it will take many calls.
 
 It prints the video's checksum, the part paths, and writes into
-`./big-upload-parts/<video name>/`: the parts, `manifest.json`, and three ready-to-run
-browser snippets with the manifest already filled in: `stage.js`, `assemble.js`,
-`cleanup.js`. If it warns the folder is outside the current folder, rerun with `--out`
+`./big-upload-parts/<video name>/`: the parts, `manifest.json`, and ready-to-run browser
+snippets with the manifest already filled in: `stage.js`, `assemble.js`, `cleanup.js`
+(complete, for one video) and `install.js` with `stage.call.js`, `assemble.call.js`,
+`cleanup.call.js` (short, for several; see "Several videos in a row"). If it warns the folder is outside the current folder, rerun with `--out`
 pointing inside the session folder.
 
 ### 2. Open the site's upload dialog
 
 In the user's Chrome, open the site and get to the point where the site would let you
 pick a file, but do **not** click the "Select from computer" / media button itself
-(that opens the operating system's file picker, which you can't use). Where the
-upload input lives:
+(that opens the operating system's file picker, which you can't use). This holds for
+click mode too: there the assemble step clicks the button itself, while it keeps the
+picker from opening. Where the upload input lives:
 
 | Site | How to get there | Its input (for reference) |
 |---|---|---|
@@ -78,6 +83,12 @@ upload input lives:
 | X (x.com) | Home composer or the **Post** button | `input[data-testid="fileInput"]` |
 | LinkedIn | **Start a post**, then the media (photo/video) icon so the media dialog opens | `input[type=file]` in that dialog |
 | Threads (threads.com) | **New thread** / the composer | `input[type=file]` in the composer |
+| Meta Business Suite, reel form (business.facebook.com) | Open the form for a new reel; stop when the **Add video** button shows | none until **Add video** (`[role=button]`) is clicked, then one that is never put on the page: use click mode with `clickText: "Add video"` |
+
+Tested for real on Meta Business Suite only: with the Claude in Chrome extension, a 29.6 MB
+video went over in 4 parts, passed the checks and joined, and the reel form accepted it and
+uploaded to 100% when the click technique was done by hand. Click mode itself, the code
+that now does this, has passed the local self-test but has not been run there yet.
 
 Sites change their pages often; the assemble step finds the input by itself, so the
 table is a guide, not a contract.
@@ -114,15 +125,34 @@ site. Results:
   `const OVERRIDES = { targetIndex: <index> };` (or `{ targetSelector: "<css>" }`) and run
   it again. The parts stay staged, so nothing needs sending again.
 - `step: "find-input"` — no upload input on the page yet. Open the site's media dialog
-  (step 2) and rerun assemble; the parts are still staged. If the site only takes
+  (step 2) and rerun assemble; the parts are still staged. If the dialog is open and there
+  is still no input, the site makes one only on click: set
+  `const OVERRIDES = { mode: "click", clickText: "Add video" };` (the button's exact label, any
+  case) or `{ mode: "click", clickSelector: "<css>" }` and rerun. If the site only takes
   drag-and-drop, set `const OVERRIDES = { mode: "drop", dropSelector: "<css of the drop area>" };`
   and rerun.
+
+Click mode clicks that one button from the page. For up to 3 seconds (`clickWaitMs`) file
+inputs are caught instead of opening the system picker, then the page's own behaviour is
+put back, also after an error. Its extra results; the parts stay staged in all of them:
+
+- `step: "find-button"` — no visible, enabled button matches, and nothing was clicked. It lists the
+  labels it can see. Fix `clickText`, or open the right form first.
+- `step: "choose-button"` — several match and nothing was clicked. Add `clickIndex` from the list.
+- `step: "capture-input"` — clicked, but no file input was opened. Take a screenshot. If a
+  menu opened, rerun with the menu item's label as `clickText`.
+- `step: "choose-input"` — the click opened several inputs that take this file. Rerun with
+  `targetIndex` from the list.
+- `step: "accept"` — the site's input doesn't take this file type. Don't force it; tell the user.
+- `step: "click-button"` or `"busy"` — the click failed, or another assemble call is still
+  running. Take a screenshot before trying once more.
 
 ### 6. Check, then hand back
 
 Take a screenshot. The site should now show its own preview, crop screen or upload
 progress for the video. Wait for its upload or processing to finish (videos can take a
-while; take a screenshot every few seconds). Then run `cleanup.js` to remove the pink box.
+while; take a screenshot every few seconds). Then run `cleanup.js` to remove the pink box and any
+input that click mode added.
 
 Fill in what the user asked for (caption etc.), show them the final state, and wait for
 their yes before pressing the button that posts or schedules.
@@ -135,12 +165,29 @@ python3 <skill-dir>/scripts/prepare_parts.py --remove "./big-upload-parts/<video
 
 It only deletes folders it made itself.
 
+## Several videos in a row
+
+`assemble.js` is about 15 KB, a lot to paste for every video. For several videos, run
+`install.js` (from any of the parts folders) once in the tab, then use the short files for each video in
+the same steps: `stage.call.js` (step 3), `assemble.call.js` (step 5, same `OVERRIDES` line)
+and `cleanup.call.js` (step 6). Together they are about 2 KB, and every size and checksum
+check is the same.
+
+- `step: "install"` — the page was reloaded or is another tab. Run `install.js` again. If it
+  happened after the parts were sent, they are gone too: go back to step 3.
+- `step: "wrong-video"` — this call belongs to another video than the one staged. Use the
+  file from the staged video's own folder.
+- Finish one video (step 6, with the user's yes) before staging the next in the same tab.
+- The short files are for less typing only. If a permission check denies `install.js` or a
+  short call, stop as the rules say; don't switch to the other form to get past it.
+
 ## If it doesn't work
 
 - **The site shows nothing after assemble said ok.** Some pages only react to a real drop.
   Try drop mode (OVERRIDES, step 5) on the visible "drag here" area. If the site still ignores it, it is
   checking for a real user action: use a fallback below.
-- **The page reloaded or navigated during step 4.** The staged parts are gone; start again at step 3.
+- **The page reloaded or navigated during step 4.** The staged parts are gone; start again at step 3
+  (with `install.js` first if you use the short files).
 - **file_upload says the path isn't allowed.** The parts must be in the session's folder,
   not hidden, and not hard-linked. Rerun step 1 with `--out ./big-upload-parts`.
 - **Very big files (over about 1 GB).** It works, but the browser tab holds the whole file

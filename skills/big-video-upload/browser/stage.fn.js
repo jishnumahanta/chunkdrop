@@ -1,13 +1,12 @@
-// big-video-upload: STAGE step.
 // Adds one visible file input per part to the current page, so that each part
 // can be sent with its own file_upload call (each call stays under the cap).
-// Run with javascript_tool. Returns what it made.
-await (async () => {
-  const CFG = __BVU_CONFIG__;
+// Clears anything left from the video before it first.
+async function bvuStage(CFG) {
   const ID = "bvu-staging";
-  document.getElementById(ID)?.remove();
+  await bvuCleanup();
   const box = document.createElement("div");
   box.id = ID;
+  box.bvuConfig = CFG;   // the short assemble call reads the manifest from here
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "Big video upload staging");
   box.style.cssText = [
@@ -33,5 +32,5 @@ await (async () => {
     box.appendChild(label);
   });
   (document.body || document.documentElement).appendChild(box);
-  return { staged: CFG.parts.length, inputIds: CFG.parts.map((_, i) => `bvu-part-${i + 1}`) };
-})();
+  return { ok: true, video: CFG.name, staged: CFG.parts.length, inputIds: CFG.parts.map((_, i) => `bvu-part-${i + 1}`) };
+}
