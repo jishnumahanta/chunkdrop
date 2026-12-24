@@ -22,8 +22,8 @@ fi
 SECOND="$WORK/second clip.${VIDEO##*.}"
 cp "$VIDEO" "$SECOND"
 printf '\x00\x00\x00\x0cfreeBVU2' >> "$SECOND"
-for v in "$VIDEO" "$SECOND"; do
-  python3 "$SKILL/scripts/prepare_parts.py" "$v" --chunk-mb "${2:-3.5}" > /dev/null
-done
+# And something that isn't a video.
+{ printf '%%PDF-1.4\n'; head -c 9000000 /dev/urandom; } > "$WORK/scan.pdf"
+python3 "$SKILL/scripts/prepare_parts.py" "$VIDEO" "$SECOND" "$WORK/scan.pdf" --chunk-mb "${2:-3.5}" > /dev/null
 name="$(basename "$VIDEO")"
-node "$HERE/chrome_runner.js" "big-upload-parts/${name%.*}" "big-upload-parts/second clip"
+node "$HERE/chrome_runner.js" "big-upload-parts/${name%.*}" "big-upload-parts/second clip" "big-upload-parts/scan"

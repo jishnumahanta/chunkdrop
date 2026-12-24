@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Split a video into parts small enough for Claude in Chrome's file_upload tool,
+"""Split videos (or any files) into parts small enough for Claude in Chrome's file_upload tool,
 and write the browser snippets that put the parts back together inside the page.
 
 Standard library only. ffprobe is used for a short info line if it is installed.
 
-  python3 prepare_parts.py VIDEO [--chunk-mb 8] [--out DIR]
+  python3 prepare_parts.py VIDEO [VIDEO ...] [--chunk-mb 8] [--out DIR]
                                  [--target-selector CSS | --target-index N]
                                  [--mode click --click-text LABEL | --click-selector CSS]
                                  [--mode drop --drop-selector CSS]
@@ -83,7 +83,7 @@ def snippets(cfg: dict) -> dict:
     (stage.js, assemble.js), and install.js plus short *.call.js for many videos."""
     full = json.dumps(cfg, indent=2)
     small = json.dumps(cfg, separators=(",", ":"))
-    lib = "\n\n".join(source(n) for n in ("cleanup", "stage", "assemble"))
+    lib = "\n\n".join(source(n) for n in ("page", "cleanup", "stage", "assemble"))
     rev = hashlib.sha256(lib.encode()).hexdigest()[:10]
     overrides = """  // To change the target without sending the parts again, edit this line, e.g.
   // { mode: "click", clickText: "Add video" } or { targetIndex: 1 }
@@ -114,9 +114,9 @@ def snippets(cfg: dict) -> dict:
 
     return {
         "stage.js": wrap("STAGE step. Run with javascript_tool.",
-                         f"{source('cleanup')}\n\n{source('stage')}\n\n  return bvuStage({full});\n"),
+                         f"{source('page')}\n\n{source('cleanup')}\n\n{source('stage')}\n\n  return bvuStage({full});\n"),
         "assemble.js": wrap("ASSEMBLE step. Run with javascript_tool after every part has been sent with file_upload.",
-                            f"{overrides}\n{source('assemble')}\n\n  return bvuAssemble({full}, OVERRIDES);\n"),
+                            f"{overrides}\n{source('page')}\n\n{source('assemble')}\n\n  return bvuAssemble({full}, OVERRIDES);\n"),
         "cleanup.js": wrap("CLEANUP step. Run once the site shows its own preview of the video.",
                            f"{source('cleanup')}\n\n  return bvuCleanup();\n"),
         "install.js": wrap("INSTALL, once per page load. Adds the functions only; changes nothing else on the page.",
@@ -140,7 +140,7 @@ def remove(folder: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("video", nargs="?", help="path to the video")
+    ap.add_argument("video", nargs="*", help="path to the video; several are prepared one after another")
     ap.add_argument("--chunk-mb", type=float, default=8.0,
                     help="part size in MiB (default 8; must stay under the 10 MB per-call cap; "
                          "use 3.5 in cloud sessions, smaller if uploads time out)")
@@ -163,9 +163,19 @@ def main() -> None:
     if not args.video:
         ap.error("give a video path")
 
-    src = Path(args.video).expanduser().resolve()
-    if not src.is_file():
-        raise SystemExit(f"not a file: {src}")
+    sources = [Path(v).expanduser().resolve() for v in args.video]
+    for src in sources:
+        if not src.is_file():
+            raise SystemExit(f"not a file: {src}")
+        if src.stat().st_size == 0:
+            raise SystemExit(f"empty file: {src}")
+    if len(sources) > 1:
+        if args.out:
+            raise SystemExit("--out is for one video; with several, each gets its own folder in ./big-upload-parts/")
+        stems = [s.stem.lower() for s in sources]
+        clash = sorted({s.name for s in sources if stems.count(s.stem.lower()) > 1})
+        if clash:
+            raise SystemExit(f"these would share one parts folder; rename one or prepare them separately with --out: {', '.join(clash)}")
     chunk = int(args.chunk_mb * MIB)
     if chunk <= 0 or chunk >= CAP_BYTES:
         raise SystemExit(f"--chunk-mb must be above 0 and below {CAP_BYTES / MIB:.2f} MiB")
@@ -177,9 +187,16 @@ def main() -> None:
     if has_click and args.mode != "click":
         raise SystemExit("--click-text and --click-selector need --mode click")
 
+    for i, src in enumerate(sources):
+        if i:
+            print()
+        prepare(src, chunk, args)
+
+
+def prepare(src: Path, chunk: int, args: argparse.Namespace) -> None:
     size = src.stat().st_size
     n = max(1, math.ceil(size / chunk))
-    mime = args.mime or mimetypes.guess_type(src.name)[0] or "video/mp4"
+    mime = args.mime or mimetypes.guess_type(src.name)[0] or "application/octet-stream"
     if src.suffix.lower() == ".mov" and not args.mime:
         mime = "video/quicktime"
 

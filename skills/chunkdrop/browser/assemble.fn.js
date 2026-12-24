@@ -15,35 +15,7 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
   const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const sha256 = async (blob) => hex(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
 
-  // Every element matching a selector, looking into open shadow roots and
-  // same-origin iframes too (sites often hide their upload input in either).
-  const deepAll = (selector, root = document) => {
-    const out = [];
-    const walk = (node) => {
-      if (!node) return;
-      if (node.querySelectorAll) out.push(...node.querySelectorAll(selector));
-      const all = node.querySelectorAll ? node.querySelectorAll("*") : [];
-      for (const el of all) {
-        if (el.shadowRoot) walk(el.shadowRoot);
-        if (el.tagName === "IFRAME") {
-          try { if (el.contentDocument) walk(el.contentDocument); } catch (_) { /* cross-origin */ }
-        }
-      }
-    };
-    walk(root);
-    return [...new Set(out)];
-  };
-
-  const describe = (el) => ({
-    tag: el.tagName.toLowerCase(),
-    id: el.id || null,
-    name: el.getAttribute("name"),
-    accept: el.getAttribute("accept"),
-    multiple: !!el.multiple,
-    testid: el.getAttribute("data-testid"),
-    ariaLabel: el.getAttribute("aria-label"),
-    inDialog: !!el.closest('[role="dialog"], dialog, [aria-modal="true"]'),
-  });
+  const { deepAll, describe } = bvuPage;
 
   // 1. Collect and verify the parts.
   const problems = [];
@@ -83,7 +55,15 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
   }
 
   // </not-click>
-  const inStaging = (el) => !!el.closest(`#${STAGING_ID}, [data-bvu-attached]`);
+  const inStaging = bvuPage.isOurs;
+
+  // Same rules as the browser's own picker: .ext, type/*, exact type; empty takes anything.
+  const accepts = (el) => {
+    const tokens = (el.getAttribute("accept") || "").toLowerCase().split(",").map((t) => t.trim()).filter((t) => t.startsWith(".") || t.includes("/"));
+    const mime = file.type.toLowerCase(), name = file.name.toLowerCase();
+    return !tokens.length || tokens.some((t) => t === "*/*" || t === mime ||
+      (t.startsWith(".") && name.endsWith(t)) || (t.endsWith("/*") && mime.startsWith(t.slice(0, -1))));
+  };
 
   // Hands the File to an input, the way a browser does after the user picks one.
   const give = (target, extra) => {
@@ -106,27 +86,14 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
   // clicked. Click that button from here while file inputs are kept from opening
   // the system picker, and use the input the site tried to open.
   if (CFG.mode === "click") {
-    const clean = (t) => (t || "").replace(/[\u200b-\u200d\u2060\ufeff]/g, "").replace(/\s+/g, " ").trim();
-    const labels = (el) => [el.getAttribute("aria-label"), el.innerText, el.tagName === "INPUT" ? el.value : ""].map(clean).filter(Boolean);
-    const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+    const { visible, labels } = bvuPage;
     const buttonInfo = (el, i) => ({ index: i, ...describe(el), label: (labels(el)[0] || "").slice(0, 80) });
-    const CLICKABLE = 'button, [role="button"], [role="menuitem"], a, label, summary, input[type="button"]';
-
-    // The button: exact label (any case) and/or selector, visible, exactly one.
-    let clickable;
+    let clickable, buttons;
     try {
-      clickable = deepAll(CFG.clickSelector || CLICKABLE).filter((el) => !inStaging(el) && visible(el));
+      ({ clickable, buttons } = bvuPage.findButtons(CFG));
     } catch (e) {
       return { ok: false, step: "find-button", problem: `bad clickSelector: ${e.message}` };
     }
-    let buttons = clickable;
-    if (CFG.clickText) {
-      const want = clean(CFG.clickText).toLowerCase();
-      buttons = clickable.filter((el) => labels(el).some((l) => l.toLowerCase() === want));
-    }
-    buttons = buttons.filter((el) => !buttons.some((other) => other !== el && el.contains(other)));
-    const inDialog = buttons.filter((el) => describe(el).inDialog);
-    if (inDialog.length) buttons = inDialog;
     if (Number.isInteger(CFG.clickIndex)) buttons = buttons[CFG.clickIndex] ? [buttons[CFG.clickIndex]] : [];
     const asked = [CFG.clickSelector, CFG.clickText && `"${CFG.clickText}"`].filter(Boolean).join(" with label ");
     if (buttons.length === 0) {
@@ -192,13 +159,6 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
     if (all.length === 0) {
       return { ok: false, step: "capture-input", problem: "the button was clicked but the site opened no file input. Take a screenshot: it may have opened a menu (run again with the menu item's label as clickText), the page may still be loading, or the site may only react to a real click", clicked };
     }
-    // Same rules as the browser's own picker: .ext, type/*, exact type; empty takes anything.
-    const accepts = (el) => {
-      const tokens = (el.getAttribute("accept") || "").toLowerCase().split(",").map((t) => t.trim()).filter((t) => t.startsWith(".") || t.includes("/"));
-      const mime = file.type.toLowerCase(), name = file.name.toLowerCase();
-      return !tokens.length || tokens.some((t) => t === "*/*" || t === mime ||
-        (t.startsWith(".") && name.endsWith(t)) || (t.endsWith("/*") && mime.startsWith(t.slice(0, -1))));
-    };
     let usable = all.filter((el) => accepts(el) && !el.webkitdirectory);
     if (usable.length === 0) {
       return { ok: false, step: "accept", problem: `the site's input does not take ${file.type} (${file.name})`, clicked, candidates: all.map((el, i) => ({ index: i, ...describe(el) })) };
@@ -230,20 +190,14 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
   if (CFG.targetSelector) {
     candidates = deepAll(CFG.targetSelector).filter((el) => !inStaging(el));
   } else {
-    const takesVideo = (el) => {
-      const a = (el.getAttribute("accept") || "").toLowerCase();
-      if (!a) return true;
-      return a.includes("video") || a.includes("*") || a.includes(".mp4") || a.includes(".mov") ||
-        (CFG.mime && a.includes(CFG.mime.toLowerCase()));
-    };
-    candidates = candidates.filter(takesVideo);
+    candidates = candidates.filter((el) => accepts(el) && !el.webkitdirectory);
     const inDialog = candidates.filter((el) => describe(el).inDialog);
     if (inDialog.length) candidates = inDialog;
   }
   if (Number.isInteger(CFG.targetIndex)) candidates = candidates[CFG.targetIndex] ? [candidates[CFG.targetIndex]] : [];
 
   if (candidates.length === 0) {
-    return { ok: false, step: "find-input", problem: "no file input that takes video on this page; open the site's upload or media dialog first. If the site only makes its input when its upload button is clicked (Meta Business Suite does), run again with { mode: \"click\", clickText: \"<button label>\" }; for a drag-and-drop area use drop mode" };
+    return { ok: false, step: "find-input", problem: `no file input on this page takes ${file.type} (${file.name}); open the site's upload or media dialog first. If the site only makes its input when its upload button is clicked (Meta Business Suite does), run again with { mode: "click", clickText: "<button label>" }; for a drag-and-drop area use drop mode` };
   }
   if (candidates.length > 1) {
     return { ok: false, step: "choose-input", problem: "more than one possible input; run again with targetIndex or targetSelector", candidates: candidates.map((el, i) => ({ index: i, ...describe(el) })) };

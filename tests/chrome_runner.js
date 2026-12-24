@@ -5,7 +5,7 @@
 // It starts its own browser with a throwaway profile; it never touches a running Chrome.
 // Needs Node 22+ and nothing from npm.
 //
-//   CHROME=/path/to/chrome node chrome_runner.js PARTS_DIR SECOND_PARTS_DIR
+//   CHROME=/path/to/chrome node chrome_runner.js PARTS_DIR SECOND_PARTS_DIR PDF_PARTS_DIR
 const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -16,7 +16,7 @@ const load = (dir) => {
   const d = path.resolve(dir);
   return { manifest: JSON.parse(fs.readFileSync(path.join(d, "manifest.json"), "utf8")), js: (n) => fs.readFileSync(path.join(d, n), "utf8") };
 };
-const [A, B] = process.argv.slice(2).map(load);
+const [A, B, DOC] = process.argv.slice(2).map(load);
 const pageUrl = pathToFileURL(fs.realpathSync(path.join(__dirname, "selftest.html"))).href;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Same edit the skill tells Claude to make: fill in the OVERRIDES line.
@@ -24,6 +24,13 @@ const withOverrides = (code, patch) => {
   if (!patch) return code;
   if (!code.includes("const OVERRIDES = {};")) throw new Error("no OVERRIDES line");
   return code.replace("const OVERRIDES = {};", `const OVERRIDES = ${JSON.stringify(patch)};`);
+};
+
+// What prepare_parts.py writes with --mode click: the same manifest plus these fields.
+const withMode = (code, patch) => {
+  const out = code.replace('"mode": "input"', JSON.stringify(patch).slice(1, -1));
+  if (out === code) throw new Error("no mode in the manifest");
+  return out;
 };
 
 async function connect(url) {
@@ -45,7 +52,7 @@ async function connect(url) {
 class Tab {
   static async open(cdp, layout) {
     const t = new Tab();
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", newWindow: true }   /* Chrome puts off video in background tabs */);
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     t.send = (m, p) => cdp.send(m, p, sessionId);
     t.close = () => cdp.send("Target.closeTarget", { targetId });
@@ -84,7 +91,7 @@ class Tab {
     }
   }
   async received(count = 1) {
-    for (const t0 = Date.now(); Date.now() - t0 < 20000; await sleep(100)) {
+    for (const t0 = Date.now(); Date.now() - t0 < 30000; await sleep(100)) {
       const r = await this.run(`({ ...document.getElementById("result").dataset, text: document.getElementById("result").textContent })`);
       if (Number(r.count) >= count) return r;
     }
@@ -101,8 +108,10 @@ class Tab {
 const sameFile = (site, v) => site.sha256 === v.manifest.sha256 && site.name === v.manifest.name && !/could not decode|no metadata/.test(site.text);
 
 async function main(cdp) {
-  const results = [];
-  const check = async (scenario, layout, body) => {
+  // Cases don't share anything, so six run at once, each in its own window.
+  const cases = [];
+  const check = (scenario, layout, body) => { cases.push(() => runCase(scenario, layout, body)); };
+  const runCase = async (scenario, layout, body) => {
     const t0 = Date.now();
     let tab, checks = {}, error;
     try {
@@ -111,8 +120,9 @@ async function main(cdp) {
       checks["click override gone"] = await tab.overrideGone();
     } catch (e) { error = String(e.stack || e); }
     const failed = Object.keys(checks).filter((k) => checks[k] !== true);
-    results.push({ scenario, pass: !error && failed.length === 0, ms: Date.now() - t0, ...(failed.length && { failed }), ...(error && { error }) });
+    const result = { scenario, pass: !error && failed.length === 0, ms: Date.now() - t0, ...(failed.length && { failed }), ...(error && { error }) };
     if (tab) await tab.close();
+    return result;
   };
 
   // Stage, send, assemble, clean up. `want` is a step name for a refusal, or true.
@@ -124,7 +134,7 @@ async function main(cdp) {
     if (want === true) {
       const site = res.ok ? await tab.received() : {};
       checks[`assemble ok (${JSON.stringify(res).slice(0, 300)})`] = res.ok === true;
-      checks["site got the identical, playable file"] = res.ok && sameFile(site, A);
+      checks[`site got the identical, playable file (${String(site.text).replace(/\n/g, " | ")})`] = res.ok && sameFile(site, A);
       checks["site got it once"] = site.count === "1";
       if (how) checks[`arrived via ${how} (was ${site.how})`] = site.how === how;
     } else {
@@ -245,13 +255,43 @@ async function main(cdp) {
     const drop = await tab.run(withOverrides(A.js("assemble.call.js"), { mode: "drop", dropSelector: "#drop" }));
     return { "input mode refused": plain.step === "config" && /install\.js/.test(plain.problem), "drop mode refused": drop.step === "config" };
   });
+  await check("stage waits for a page that is still loading", "click-slow", async (tab) => {
+    const staged = await tab.run(withMode(A.js("stage.js"), click));
+    const early = staged.ok === true && !staged.warning && (await tab.leftovers()) === 1;
+    await tab.sendParts(A);
+    const res = await tab.run(withOverrides(A.js("assemble.js"), click));
+    return { "staged after the button showed": early, "file arrived": res.ok === true && sameFile(await tab.received(), A) };
+  });
+  await check("stage puts the box back when the page removes it once", "&wipe=1", async (tab) => {
+    const staged = await tab.run(A.js("stage.js"));
+    return { "box is there": staged.ok === true && (await tab.leftovers()) === 1 };
+  });
+  await check("stage says so when the page keeps removing the box", "&wipe=99", async (tab) => {
+    const staged = await tab.run(A.js("stage.js"));
+    return { "refused at stage": staged.ok === false && staged.step === "stage" };
+  });
+  await one("input takes images only (image/*): must refuse a video", { layout: "&accept=image/*", want: "find-input" });
+  await check("a document, not a video", "&accept=.pdf", async (tab) => {
+    await tab.run(DOC.js("stage.js"));
+    await tab.sendParts(DOC);
+    const res = await tab.run(DOC.js("assemble.js"));
+    const site = res.ok ? await tab.received() : {};
+    return { "identical pdf arrived": site.sha256 === DOC.manifest.sha256 && /type: application\/pdf/.test(site.text) };
+  });
+
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < cases.length) { const i = next++; results[i] = await cases[i](); }
+  }));
   return results;
 }
 
 (async () => {
-  if (!B) throw new Error("usage: CHROME=... node chrome_runner.js PARTS_DIR SECOND_PARTS_DIR");
+  if (!DOC) throw new Error("usage: CHROME=... node chrome_runner.js PARTS_DIR SECOND_PARTS_DIR PDF_PARTS_DIR");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "chunkdrop-test-"));
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu"];
+  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+    "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"];
   if (process.platform === "linux") args.push("--no-sandbox");
   const chrome = spawn(process.env.CHROME, args, { stdio: "ignore" });
   chrome.on("error", (e) => { console.error(`cannot start CHROME: ${e.message}`); process.exit(2); });

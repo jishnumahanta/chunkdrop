@@ -71,6 +71,12 @@ chunkdrop skill on a video here, then check that the name, size and SHA-256 belo
   // Extra layouts for the automated test: #layout=two-inputs, #layout=shadow,
   // or one of the click-* layouts, where no usable input exists until "Add video" is clicked
   // (like Meta Business Suite's reel form). To try click mode by hand: #layout=click-own
+  if (location.hash.includes("wipe=")) {
+    // Removes the staging box once (wipe=1) or every time (wipe=9).
+    let left = Number(location.hash.split("wipe=")[1]);
+    setInterval(() => { const b = document.getElementById("bvu-staging"); if (b && left > 0) { left--; b.remove(); } }, 200);
+  }
+  if (location.hash.includes("accept=")) document.getElementById("site-upload").accept = decodeURIComponent(location.hash.split("accept=")[1]);
   const layout = new URLSearchParams(location.search || location.hash.slice(1)).get("layout");
   if (layout === "two-inputs") {
     document.querySelector('[role=dialog]').removeAttribute("role");
@@ -113,6 +119,12 @@ chunkdrop skill on a video here, then check that the name, size and SHA-256 belo
     if (onAdd) add.addEventListener("click", onAdd);
     if (layout === "click-throws") add.click = () => { throw new Error("site broke"); };
     if (layout === "click-label") add.outerHTML = '<label id="add">Add video<input type="file" id="in-label" accept="video/*" class="hidden"></label>';
+    if (layout === "click-slow") {
+      // Like a page still building itself: the button comes late and the redraw drops whatever was added.
+      add.remove();
+      setTimeout(() => { document.getElementById("bvu-staging")?.remove(); dialog.appendChild(add); }, 1200);
+      add.addEventListener("click", () => make(VIDEO).click());
+    }
     if (layout === "click-two-buttons") add.after(add.cloneNode(true));
   }
 </script>

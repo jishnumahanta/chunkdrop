@@ -1,7 +1,7 @@
 {
   "name": "chunkdrop",
   "displayName": "ChunkDrop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lets Claude in Chrome put videos bigger than its 10 MB per-call upload cap into Instagram, LinkedIn, X, Threads or any site's upload box, at full quality. The video is split into parts under the cap, each part is sent with its own file_upload call, and a script in the page checks every part's SHA-256 and joins them back into the original file for the site's own upload input. Runs locally only: two Python scripts and three browser snippets, nothing sent to any server. Includes an ffmpeg fallback to shrink or cut a video.",
   "author": {
     "name": "Jishnu Mahanta",

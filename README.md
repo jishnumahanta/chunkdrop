@@ -1,8 +1,8 @@
 # ChunkDrop
 
-Upload videos bigger than 10 MB through **Claude in Chrome**, at full quality.
+Upload videos and other files bigger than 10 MB through **Claude in Chrome**, at full quality.
 
-> **Status: early release (0.2.0).** Tested in Chromium 156 with a stand-in for the extension's upload tool, and with the real Claude in Chrome extension on one live site, Meta Business Suite (see [Status and limits](#status-and-limits)). Reports welcome in Issues.
+> **Status: early release (0.3.0).** Tested in Chromium 156 with a stand-in for the extension's upload tool, and with the real Claude in Chrome extension on one live site, Meta Business Suite (see [Status and limits](#status-and-limits)). Reports welcome in Issues.
 
 Claude in Chrome's `file_upload` tool sends a file's bytes to the browser in one message,
 and that message is capped at 10 MB ([Claude Code docs](https://code.claude.com/docs/en/chrome):
@@ -10,7 +10,7 @@ and that message is capped at 10 MB ([Claude Code docs](https://code.claude.com/
 Threads accept far bigger videos, so the cap stops agents from posting ordinary 1080p
 clips. A request to fix it inside the tool
 ([anthropics/claude-code#100103](https://github.com/anthropics/claude-code/issues/100103))
-was closed as not planned. The usual workaround is to re-encode every video under 10 MB,
+was closed for inactivity, and the cap is still there. The usual workaround is to re-encode every video under 10 MB,
 which costs quality.
 
 ChunkDrop is a skill that keeps the original file:
@@ -25,6 +25,21 @@ ChunkDrop is a skill that keeps the original file:
    Some sites make that input only when their upload button is clicked; click mode handles those.
 4. The site uploads the file itself, exactly as if you had picked it by hand. Claude
    stops before **Post / Share** and asks you.
+
+## When to use something else
+
+Other tools can upload big files too. ChunkDrop is for when you already use the official
+Claude in Chrome extension and want to keep doing so: no second extension, no debugger
+attached to your browser, no re-encoding.
+
+| Tool | Big files | What it needs |
+|---|---|---|
+| ChunkDrop | yes, in parts under the cap | the official Claude in Chrome extension |
+| [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp), [Playwright MCP](https://github.com/microsoft/playwright-mcp) | yes, by local path | its own browser or profile, or remote debugging on yours |
+| [Chrome Control MCP](https://github.com/RandyNorthrup/chrome-control-mcp) | up to 2 GiB by default, in pieces | its own Chrome extension |
+| Official platform APIs and schedulers | yes | API access, or an account with the scheduler |
+
+If one of those already fits your setup, it is less work per upload than ChunkDrop.
 
 ## What it runs, and what it sends
 
@@ -60,6 +75,9 @@ the session's own folder, and the parts are written to `./big-upload-parts/` the
 
 > Use the chunkdrop skill to put reel.mp4 into a new Instagram Reel with this caption: ...
 
+Several at once: `prepare_parts.py a.mp4 b.mp4 c.mp4` makes one parts folder for each.
+It isn't only for video: PDFs, images and archives work the same way.
+
 Claude splits the file, opens the composer, sends the parts, joins them in the page,
 checks the site's preview, fills in the caption and waits for your yes before posting.
 
@@ -93,13 +111,13 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer. For clic
 
 ## Status and limits
 
-- **Tested automatically:** 30 of 30 cases pass in headless Chromium 156 on macOS, with the
-  DevTools protocol standing in for the extension's `file_upload`, on 37.6 MB (5 and 11
-  parts) and 78.4 MB (10 parts) videos: byte-identical file, correct name and type, video
+- **Tested automatically:** 35 of 35 cases pass in headless Chromium 156 on macOS, with the
+  DevTools protocol standing in for the extension's `file_upload`, on a 37.6 MB video (5
+  parts), a second video and a 9 MB PDF: byte-identical file, correct name and type, video
   plays. They cover auto-detect, shadow roots, drop zones, refusing missing or swapped
   parts, click mode (including that the page's own `click` is put back every time), and six
   videos in a row on one page, with a new input each time and with one input reused,
-  and with the page reloading after each video. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
+  and with the page reloading after each video, and pages that wipe the staging box while loading. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
   The first release also passed its 8 cases on Linux (Electron 45) with a 174 MB video.
 - **Tested on a live site:** two reels on Meta Business Suite's reel form with the real Claude in
   Chrome extension. With the first, a 29.6 MB video, splitting, staging, four 8 MiB `file_upload` calls,

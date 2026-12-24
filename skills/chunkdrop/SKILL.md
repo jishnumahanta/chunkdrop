@@ -51,6 +51,7 @@ there. From that folder run (`<skill-dir>` is the folder this SKILL.md is in):
 python3 <skill-dir>/scripts/prepare_parts.py "<path to video>" --chunk-mb 8
 ```
 
+- Several videos: list them all in one call; each gets its own parts folder.
 - `--chunk-mb 8` is right for Claude Code / Claude desktop on a computer (cap 10 MB).
 - If the site makes its file input only when its upload button is clicked (Meta Business
   Suite's reel form), add `--mode click --click-text "Add video"`, with the button's exact
@@ -97,8 +98,10 @@ table is a guide, not a contract.
 
 ### 3. Stage
 
-Wait until the page has finished loading and the site's upload button shows: a page that is still building itself can wipe the
-box (seen on Meta Business Suite). If the box is gone, run the stage step again.
+It waits up to 10 seconds for the page to finish loading (in click mode, for the upload
+button to show) and puts the box back if the page wipes it, as Meta Business Suite did while
+loading. `step: "stage"` means the page kept removing it: take a screenshot, then run it again.
+A `warning` means the upload button isn't there yet: open the form first.
 
 Read `stage.js` and run its whole contents with `javascript_tool` in that tab. It adds a
 small pink box at the bottom left with one file input per part, labelled
@@ -130,7 +133,7 @@ site. Results:
   the line `const OVERRIDES = {};` near the top of `assemble.js` to
   `const OVERRIDES = { targetIndex: <index> };` (or `{ targetSelector: "<css>" }`) and run
   it again. The parts stay staged, so nothing needs sending again.
-- `step: "find-input"` — no upload input on the page yet. Open the site's media dialog
+- `step: "find-input"` — no upload input that takes this file type on the page yet. Open the site's media dialog
   (step 2) and rerun assemble; the parts are still staged. If the dialog is open and there
   is still no input, the site makes one only on click: set
   `const OVERRIDES = { mode: "click", clickText: "Add video" };` (the button's exact label, any
@@ -173,14 +176,14 @@ It only deletes folders it made itself.
 
 ## Several videos in a row
 
-`assemble.js` is about 15 KB, a lot to paste for every video. For several videos, run
+`stage.js` and `assemble.js` are about 23 KB together, a lot to paste for every video. For several videos, run
 `install.js` (from any of the parts folders) once per page load, then use the short files for each video in
 the same steps: `stage.call.js` (step 3), `assemble.call.js` (step 5, same `OVERRIDES` line)
-and `cleanup.call.js` (step 6). Together they are about 2 KB, and every size and checksum
+and `cleanup.call.js` (step 6). Together they are about 2 KB for a 30 MB video, and every size and checksum
 check is the same.
 
 For click mode run `install.click.js` instead: the same code without the other modes and the
-comments, about 12 KB instead of 17. It matters where the page reloads after every video, as Meta Business
+comments, about 13 KB instead of 19. It matters where the page reloads after every video, as Meta Business
 Suite does after **Done**: there, install again for each one.
 
 - `step: "install"` — the page was reloaded or is another tab. Run `install.js` again. If it
