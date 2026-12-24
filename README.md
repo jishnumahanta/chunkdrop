@@ -2,7 +2,7 @@
 
 Upload videos bigger than 10 MB through **Claude in Chrome**, at full quality.
 
-> **Status: early release (0.1.0).** Tested in Chromium 156 with a stand-in for the extension's upload tool, and once with the real Claude in Chrome extension on one live site, Meta Business Suite, partly by hand (see [Status and limits](#status-and-limits)). Reports welcome in Issues.
+> **Status: early release (0.2.0).** Tested in Chromium 156 with a stand-in for the extension's upload tool, and with the real Claude in Chrome extension on one live site, Meta Business Suite (see [Status and limits](#status-and-limits)). Reports welcome in Issues.
 
 Claude in Chrome's `file_upload` tool sends a file's bytes to the browser in one message,
 and that message is capped at 10 MB ([Claude Code docs](https://code.claude.com/docs/en/chrome):
@@ -99,12 +99,12 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer. For clic
   parts, click mode (including that the page's own `click` is put back every time), and six
   videos in a row on one page, with a new input each time and with one input reused. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
   The first release also passed its 8 cases on Linux (Electron 45) with a 174 MB video.
-- **Tested on a live site:** once, on Meta Business Suite's reel form with the real Claude in
-  Chrome extension and a 29.6 MB video. Splitting, staging, four 8 MiB `file_upload` calls,
+- **Tested on a live site:** two reels on Meta Business Suite's reel form with the real Claude in
+  Chrome extension. With the first, a 29.6 MB video, splitting, staging, four 8 MiB `file_upload` calls,
   the checks and joining worked. The first release then found no file input; catching the input
-  on click, done by hand, got the file accepted and uploaded to 100%.
-- **Not yet tested:** click mode's own code and the short calls on a live site, and
-  Instagram, LinkedIn, X and Threads at all. Please open an issue with what you find.
+  on click, done by hand, got the file accepted and uploaded to 100%. With the second, also
+  4 parts, click mode did it by itself: joined, uploaded to 100% and cleaned up.
+- **Not yet tested on the live sites:** Instagram, LinkedIn, X and Threads directly. Please open an issue with what you find.
 - **Timeouts:** some extension builds time out on large single messages
   ([#118543](https://github.com/anthropics/claude-code/issues/118543)). Use `--chunk-mb 4`
   or `--chunk-mb 1` if that happens.

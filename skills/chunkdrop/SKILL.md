@@ -87,13 +87,16 @@ picker from opening. Where the upload input lives:
 
 Tested for real on Meta Business Suite only: with the Claude in Chrome extension, a 29.6 MB
 video went over in 4 parts, passed the checks and joined, and the reel form accepted it and
-uploaded to 100% when the click technique was done by hand. Click mode itself, the code
-that now does this, has passed the local self-test but has not been run there yet.
+uploaded to 100% when the click technique was done by hand. Click mode then did the same by
+itself on a second reel, also 4 parts: joined, uploaded to 100% and cleaned up.
 
 Sites change their pages often; the assemble step finds the input by itself, so the
 table is a guide, not a contract.
 
 ### 3. Stage
+
+Wait until the page has finished loading: a page that is still building itself can wipe the
+box (seen on Meta Business Suite). If the box is gone, run the stage step again.
 
 Read `stage.js` and run its whole contents with `javascript_tool` in that tab. It adds a
 small pink box at the bottom left with one file input per part, labelled
