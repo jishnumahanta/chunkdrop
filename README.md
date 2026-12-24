@@ -45,9 +45,9 @@ ChunkDrop is a skill that keeps the original file:
 - **Claude Code:** `/plugin install chunkdrop --marketplace jishnumahanta/chunkdrop`
   (or `/plugin marketplace add jishnumahanta/chunkdrop`, then `/plugin install chunkdrop@chunkdrop`).
 - **Any agent that reads skills:** `npx skills add jishnumahanta/chunkdrop`, or copy
-  `skills/big-video-upload/` into your skills folder (for Claude Code,
-  `~/.claude/skills/big-video-upload/`).
-- **Claude desktop / claude.ai:** zip `skills/big-video-upload/` and upload it as a skill.
+  `skills/chunkdrop/` into your skills folder (for Claude Code,
+  `~/.claude/skills/chunkdrop/`).
+- **Claude desktop / claude.ai:** zip `skills/chunkdrop/` and upload it as a skill.
 
 Needs: Claude in Chrome connected to Claude Code or the Claude app, Python 3, and
 optionally ffmpeg (`brew install ffmpeg`) for the fallback.
@@ -57,7 +57,7 @@ the session's own folder, and the parts are written to `./big-upload-parts/` the
 
 ## Use
 
-> Use the big-video-upload skill to put reel.mp4 into a new Instagram Reel with this caption: ...
+> Use the chunkdrop skill to put reel.mp4 into a new Instagram Reel with this caption: ...
 
 Claude splits the file, opens the composer, sends the parts, joins them in the page,
 checks the site's preview, fills in the caption and waits for your yes before posting.
@@ -67,7 +67,7 @@ checks the site's preview, fills in the caption and waits for your yes before po
 Meta Business Suite's reel form has no file input until **Add video** is clicked. Name the button:
 
 ```bash
-python3 skills/big-video-upload/scripts/prepare_parts.py reel.mp4 --mode click --click-text "Add video"
+python3 skills/chunkdrop/scripts/prepare_parts.py reel.mp4 --mode click --click-text "Add video"
 ```
 
 or, with the parts already sent, set the line near the top of `assemble.js` (or `assemble.call.js`):
@@ -85,7 +85,7 @@ one visible button matches, respects the input's `accept`, and asks when several
 cd tests && python3 -m http.server 8765
 ```
 
-Then: *"Use the big-video-upload skill to upload myclip.mp4 on http://localhost:8765/selftest.html"*.
+Then: *"Use the chunkdrop skill to upload myclip.mp4 on http://localhost:8765/selftest.html"*.
 The test page shows the name, size, SHA-256 and whether the video plays. The SHA-256 must
 match the one `prepare_parts.py` printed. Nothing leaves your computer. For click mode, open
 `http://localhost:8765/selftest.html#layout=click-own`, whose button is **Add video**.
@@ -127,7 +127,7 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer. For clic
 ```
 .claude-plugin/plugin.json       plugin manifest
 .claude-plugin/marketplace.json  lets the repo act as its own Claude Code marketplace
-skills/big-video-upload/         the skill: SKILL.md, scripts/, browser/
+skills/chunkdrop/                the skill: SKILL.md, scripts/, browser/
 tests/                           self-test page and the automated Chrome test
 ```
 

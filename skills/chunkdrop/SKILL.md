@@ -1,9 +1,9 @@
 ---
-name: big-video-upload
+name: chunkdrop
 description: Upload a video (or any file) larger than Claude in Chrome's file_upload cap (10 MB per call in Claude Code on a computer, 3.8 MB in cloud sessions) into a web page's upload box, such as Instagram, LinkedIn, X, Threads, YouTube or any site with a file picker. Splits the file into parts under the cap, sends each part with its own file_upload call into temporary inputs on the page, checks every part's checksum, rebuilds the original file inside the page and hands it to the site's own upload input, so the site uploads the full-quality original itself. Use it whenever file_upload refuses a file as too big ("total upload size would exceed 10 MB"), times out on a big video, or the user asks to upload a large video through the browser. Includes an ffmpeg fallback to shrink or cut a video.
 ---
 
-# Big video upload through Claude in Chrome
+# ChunkDrop: big video upload through Claude in Chrome
 
 ## Why this works
 

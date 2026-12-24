@@ -6,7 +6,7 @@
 set -euo pipefail
 : "${CHROME:?set CHROME to a Chrome or Chromium binary}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SKILL="$(dirname "$HERE")/skills/big-video-upload"
+SKILL="$(dirname "$HERE")/skills/chunkdrop"
 VIDEO="${1:-}"
 if [[ -n "$VIDEO" ]]; then VIDEO="$(cd "$(dirname "$VIDEO")" && pwd)/$(basename "$VIDEO")"; fi
 if [[ -z "${WORK:-}" ]]; then WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; fi

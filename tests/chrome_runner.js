@@ -1,4 +1,4 @@
-// Automated test of the browser half of ChunkDrop (skill: big-video-upload), in headless Chrome/Chromium.
+// Automated test of the browser half of ChunkDrop (skill: chunkdrop), in headless Chrome/Chromium.
 // It plays the part of Claude in Chrome over the DevTools protocol: runs the snippets the way
 // javascript_tool does (top-level await, with a user gesture), puts each part into its staging
 // input with DOM.setFileInputFiles, then reads what the self-test "site" received.

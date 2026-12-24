@@ -79,7 +79,7 @@ def snippets(cfg: dict) -> dict:
 """
 
     def wrap(title: str, body: str) -> str:
-        return f"// big-video-upload: {title}\nawait (async () => {{\n{body}}})();\n"
+        return f"// chunkdrop: {title}\nawait (async () => {{\n{body}}})();\n"
 
     return {
         "stage.js": wrap("STAGE step. Run with javascript_tool.",
@@ -172,7 +172,7 @@ def main() -> None:
         else:
             raise SystemExit(f"{out} exists and was not made by this script; pick another --out")
     out.mkdir(parents=True)
-    (out / MARKER).write_text("made by big-video-upload prepare_parts.py\n")
+    (out / MARKER).write_text("made by chunkdrop prepare_parts.py\n")
 
     whole = hashlib.sha256()
     width = max(2, len(str(n)))
