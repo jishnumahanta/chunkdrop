@@ -135,6 +135,7 @@ async function main(cdp) {
       const site = res.ok ? await tab.received() : {};
       checks[`assemble ok (${JSON.stringify(res).slice(0, 300)})`] = res.ok === true;
       checks[`site got the identical, playable file (${String(site.text).replace(/\n/g, " | ")})`] = res.ok && sameFile(site, A);
+      checks["result says it was delivered intact"] = res.delivered?.intact === true && res.delivered.sha256 === A.manifest.sha256;
       checks["site got it once"] = site.count === "1";
       if (how) checks[`arrived via ${how} (was ${site.how})`] = site.how === how;
     } else {

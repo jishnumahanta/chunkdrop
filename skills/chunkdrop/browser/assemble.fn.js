@@ -40,6 +40,15 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
   if (file.size !== CFG.size) return { ok: false, step: "join", problem: `joined size ${file.size}, expected ${CFG.size}` };
   try { window.__bvuFile = file; } catch (_) { /* not needed for a retry */ }
 
+  // Said in every ok result, so a later problem can be placed: this side or the site's.
+  const delivered = {
+    intact: CFG.verifyHashes !== false,
+    check: CFG.verifyHashes !== false
+      ? `all ${blobs.length} parts matched their SHA-256 and the joined size is right (${file.size} bytes)`
+      : "only sizes were checked",
+    sha256: CFG.sha256,
+  };
+
   const dt = new DataTransfer();
   dt.items.add(file);
 
@@ -51,7 +60,7 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
     for (const type of ["dragenter", "dragover", "drop"]) {
       zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt }));
     }
-    return { ok: true, mode: "drop", target: describe(zone), name: file.name, size: file.size, type: file.type, partsVerified: blobs.length };
+    return { ok: true, mode: "drop", delivered, target: describe(zone), name: file.name, size: file.size, type: file.type, partsVerified: blobs.length };
   }
 
   // </not-click>
@@ -73,6 +82,7 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
     return {
       ok: true,
       mode: CFG.mode,
+      delivered,
       ...extra,
       target: describe(target),
       targetNowHolds: target.files.length ? { name: target.files[0].name, size: target.files[0].size } : null,

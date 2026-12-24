@@ -125,7 +125,9 @@ Read `assemble.js` and run its whole contents with `javascript_tool`. It checks 
 part's size and SHA-256 against the manifest, joins them, and gives the file to the
 site. Results:
 
-- `ok: true` — it names the input it used. Go to step 6.
+- `ok: true` — it names the input it used. `delivered.intact: true` means every part matched
+  its SHA-256 and the page was handed the exact original, so anything that goes wrong after
+  this is on the site's side. Go to step 6.
 - `step: "verify-parts"` — lists which parts are missing or wrong. Send those parts
   again into the right numbered inputs and rerun assemble.
 - `step: "choose-input"` — several inputs could take video; it lists them with an
@@ -163,6 +165,11 @@ progress for the video. Wait for its upload or processing to finish (videos can 
 while; take a screenshot every few seconds). Then run `cleanup.js` to remove the pink box and any
 input that click mode added.
 
+ChunkDrop only delivers the file. If you fill in a caption or other text by script, click
+outside the box afterwards with a real click, then check the site's own preview or saved
+post, not the text box: Meta Business Suite showed pasted captions but had not saved them
+until such a click.
+
 Fill in what the user asked for (caption etc.), show them the final state, and wait for
 their yes before pressing the button that posts or schedules.
 
@@ -190,6 +197,9 @@ Suite does after **Done**: there, install again for each one.
   happened after the parts were sent, they are gone too: go back to step 3.
 - `step: "wrong-video"` — this call belongs to another video than the one staged. Use the
   file from the staged video's own folder.
+- Sites limit uploads. Meta Business Suite refused new ones after 12 reels in one day; the
+  exact limit, and how long it lasts, are not known. Tell the user before a big batch, and
+  plan to spread it over days.
 - Finish one video (step 6, with the user's yes) before staging the next in the same tab.
 - The short files are for less typing only. If a permission check denies `install.js` or a
   short call, stop as the rules say; don't switch to the other form to get past it.
@@ -199,6 +209,11 @@ Suite does after **Done**: there, install again for each one.
 - **The site shows nothing after assemble said ok.** Some pages only react to a real drop.
   Try drop mode (OVERRIDES, step 5) on the visible "drag here" area. If the site still ignores it, it is
   checking for a real user action: use a fallback below.
+- **The upload stays at 0% after assemble said ok.** This can be the site's own limit, not a
+  broken file. Look at the site's answer to its upload-start request with
+  `read_network_requests` (Meta's was error 1390008, "You can't use this feature at the
+  moment"). If it is a limit, stop, tell the user and try again later. Never retry in a
+  loop, and never try to get around it.
 - **The page reloaded or navigated during step 4.** The staged parts are gone; start again at step 3
   (with `install.js` first if you use the short files).
 - **file_upload says the path isn't allowed.** The parts must be in the session's folder,
