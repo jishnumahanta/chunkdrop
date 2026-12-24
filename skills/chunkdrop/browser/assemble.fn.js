@@ -71,6 +71,7 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
   const dt = new DataTransfer();
   dt.items.add(file);
 
+  // <not-click>  (install.click.js leaves out the blocks marked like this)
   // 3a. Drop mode: some sites only take a dragged file on a drop zone.
   if (CFG.mode === "drop") {
     const zone = CFG.dropSelector ? deepAll(CFG.dropSelector)[0] : null;
@@ -81,6 +82,7 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
     return { ok: true, mode: "drop", target: describe(zone), name: file.name, size: file.size, type: file.type, partsVerified: blobs.length };
   }
 
+  // </not-click>
   const inStaging = (el) => !!el.closest(`#${STAGING_ID}, [data-bvu-attached]`);
 
   // Hands the File to an input, the way a browser does after the user picks one.
@@ -222,6 +224,7 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
     return give(target, { clicked, attachedByUs: attach });
   }
 
+  // <not-click>
   // 3c. Input mode (default): find the site's own file input.
   let candidates = deepAll('input[type="file"]').filter((el) => !inStaging(el) && !el.disabled);
   if (CFG.targetSelector) {
@@ -251,4 +254,5 @@ async function bvuAssemble(BASE, OVERRIDES = {}) {
     return { ok: false, step: "find-input", problem: "targetSelector matched something that is not a file input; use drop mode for drop zones", target: describe(target) };
   }
   return give(target);
+  // </not-click>
 }

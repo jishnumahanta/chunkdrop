@@ -54,10 +54,20 @@ class Tab {
     await t.send("Page.enable");
     await t.send("Page.setInterceptFileChooserDialog", { enabled: true });
     await t.send("Page.navigate", { url: pageUrl + (layout ? `#layout=${layout}` : "") });
+    await t.ready();
+    return t;
+  }
+  async reload() {
+    await this.run("window.__old = true");
+    await this.send("Page.reload");
+    while (await this.run("!!window.__old").catch(() => true)) await sleep(50);
+    await this.ready();
+  }
+  async ready() {
+    const t = this;
     while (!(await t.run(`document.readyState === "complete" && !!document.getElementById("result")`))) await sleep(50);
     await t.run(`window.__before = ["click", "showPicker"].map((n) => HTMLInputElement.prototype[n]);
       window.__beforeOwn = Object.getOwnPropertyNames(HTMLInputElement.prototype).join(); true`);
-    return t;
   }
   async run(expression) {
     const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, replMode: true, userGesture: true });
@@ -187,11 +197,11 @@ async function main(cdp) {
     return { "one ok, one busy": r.filter((x) => x.ok).length === 1 && r.filter((x) => x.step === "busy").length === 1 };
   });
 
-  for (const [layout, what] of [["click-own", "a new input each time"], ["click-reuse", "one input reused"]])
-  await check(`short calls: 6 videos in a row on one page, one install, ${what}`, layout, async (tab) => {
+  for (const [layout, what, install] of [["click-own", "a new input each time", "install.js"], ["click-reuse", "one input reused", "install.click.js"]])
+  await check(`short calls: 6 videos in a row on one page, one ${install}, ${what}`, layout, async (tab) => {
     const checks = {};
     checks["refused before install"] = (await tab.run(A.js("stage.call.js"))).step === "install";
-    await tab.run(A.js("install.js"));
+    await tab.run(A.js(install));
     for (let i = 1; i <= 6; i++) {
       const [v, other] = i % 2 ? [A, B] : [B, A];
       await tab.run(v.js("stage.call.js"));
@@ -206,6 +216,34 @@ async function main(cdp) {
     }
     checks["no system picker opened"] = tab.pickers === 0;
     return checks;
+  });
+
+  await check("short calls: page reloads after every video, install.click.js each time", "click-own", async (tab) => {
+    const checks = {};
+    for (let i = 1; i <= 4; i++) {
+      const v = i % 2 ? A : B;
+      if (i > 1) {
+        await tab.reload();
+        checks[`reload ${i} lost the functions`] = (await tab.run(v.js("stage.call.js"))).step === "install";
+      }
+      await tab.run(v.js("install.click.js"));
+      await tab.run(v.js("stage.call.js"));
+      await tab.sendParts(v);
+      const res = await tab.run(withOverrides(v.js("assemble.call.js"), click));
+      checks[`video ${i} identical`] = res.ok === true && sameFile(await tab.received(), v);
+      await tab.run(v.js("cleanup.call.js"));
+      checks[`video ${i} cleaned, override gone`] = (await tab.leftovers()) === 0 && (await tab.overrideGone());
+    }
+    checks["no system picker opened"] = tab.pickers === 0;
+    return checks;
+  });
+  await check("install.click.js refuses other modes", "", async (tab) => {
+    await tab.run(A.js("install.click.js"));
+    await tab.run(A.js("stage.call.js"));
+    await tab.sendParts(A);
+    const plain = await tab.run(A.js("assemble.call.js"));
+    const drop = await tab.run(withOverrides(A.js("assemble.call.js"), { mode: "drop", dropSelector: "#drop" }));
+    return { "input mode refused": plain.step === "config" && /install\.js/.test(plain.problem), "drop mode refused": drop.step === "config" };
   });
   return results;
 }

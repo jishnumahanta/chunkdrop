@@ -33,7 +33,8 @@ ChunkDrop is a skill that keeps the original file:
 - Three JavaScript snippets run in the tab you're uploading from, through Claude in
   Chrome's `javascript_tool`: one adds the temporary inputs, one verifies and joins the
   parts and attaches the file, one removes the temporary inputs. For several videos on one
-  page, `install.js` adds the same functions once and each video needs only short calls.
+  page, `install.js` (or the smaller `install.click.js`, click mode only) adds the same functions
+  once per page load and each video needs only short calls.
 - In click mode the second snippet also clicks the one button you name. For up to 3 seconds it
   replaces `click` and `showPicker` on the page's inputs, so that a file input is caught
   instead of opening the system picker, then puts the originals back, also after an error.
@@ -92,18 +93,20 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer. For clic
 
 ## Status and limits
 
-- **Tested automatically:** 28 of 28 cases pass in headless Chromium 156 on macOS, with the
+- **Tested automatically:** 30 of 30 cases pass in headless Chromium 156 on macOS, with the
   DevTools protocol standing in for the extension's `file_upload`, on 37.6 MB (5 and 11
   parts) and 78.4 MB (10 parts) videos: byte-identical file, correct name and type, video
   plays. They cover auto-detect, shadow roots, drop zones, refusing missing or swapped
   parts, click mode (including that the page's own `click` is put back every time), and six
-  videos in a row on one page, with a new input each time and with one input reused. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
+  videos in a row on one page, with a new input each time and with one input reused,
+  and with the page reloading after each video. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
   The first release also passed its 8 cases on Linux (Electron 45) with a 174 MB video.
 - **Tested on a live site:** two reels on Meta Business Suite's reel form with the real Claude in
   Chrome extension. With the first, a 29.6 MB video, splitting, staging, four 8 MiB `file_upload` calls,
   the checks and joining worked. The first release then found no file input; catching the input
-  on click, done by hand, got the file accepted and uploaded to 100%. With the second, also
-  4 parts, click mode did it by itself: joined, uploaded to 100% and cleaned up.
+  on click, done by hand, got the file accepted and uploaded to 100%. With the second,
+  33.1 MB in 4 parts, click mode's own code did it and the reel was scheduled; that run used
+  a hand-trimmed copy of `install.js`, so the files as generated have only run on the self-test.
 - **Not yet tested on the live sites:** Instagram, LinkedIn, X and Threads directly. Please open an issue with what you find.
 - **Timeouts:** some extension builds time out on large single messages
   ([#118543](https://github.com/anthropics/claude-code/issues/118543)). Use `--chunk-mb 4`

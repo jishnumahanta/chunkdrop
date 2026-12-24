@@ -20,6 +20,7 @@ import json
 import math
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -62,6 +63,21 @@ def source(name: str) -> str:
     return (BROWSER / f"{name}.fn.js").read_text().strip()
 
 
+def click_only(lib: str) -> str:
+    """The same code with click mode only, without comment lines and indentation."""
+    lib, n = re.subn(r"^ *// <not-click>.*?^ *// </not-click>\n", "", lib, flags=re.S | re.M)
+    if n != 2:
+        raise SystemExit("assemble.fn.js: expected two <not-click> blocks")
+    refuse = """async function bvuAssemble(BASE, OVERRIDES = {}) {
+if (({ ...BASE, ...OVERRIDES }).mode !== "click") return { ok: false, step: "config", problem: "install.click.js only has click mode; run install.js for the others" };
+"""
+    head = "async function bvuAssemble(BASE, OVERRIDES = {}) {\n"
+    if lib.count(head) != 1:
+        raise SystemExit("assemble.fn.js: function header not found")
+    lines = (line.strip() for line in lib.replace(head, refuse).splitlines())
+    return "\n".join(line for line in lines if line and not line.startswith("//"))
+
+
 def snippets(cfg: dict) -> dict:
     """The browser code. One source per step, wrapped two ways: complete snippets
     (stage.js, assemble.js), and install.js plus short *.call.js for many videos."""
@@ -81,17 +97,7 @@ def snippets(cfg: dict) -> dict:
     def wrap(title: str, body: str) -> str:
         return f"// chunkdrop: {title}\nawait (async () => {{\n{body}}})();\n"
 
-    return {
-        "stage.js": wrap("STAGE step. Run with javascript_tool.",
-                         f"{source('cleanup')}\n\n{source('stage')}\n\n  return bvuStage({full});\n"),
-        "assemble.js": wrap("ASSEMBLE step. Run with javascript_tool after every part has been sent with file_upload.",
-                            f"{overrides}\n{source('assemble')}\n\n  return bvuAssemble({full}, OVERRIDES);\n"),
-        "cleanup.js": wrap("CLEANUP step. Run once the site shows its own preview of the video.",
-                           f"{source('cleanup')}\n\n  return bvuCleanup();\n"),
-        "install.js": wrap("INSTALL, once per page load. Adds the functions only; changes nothing else on the page.",
-                           f"""{lib}
-
-  window.__chunkdrop = {{
+    register = f"""  window.__chunkdrop = {{
     rev: "{rev}",
     stage: bvuStage,
     cleanup: bvuCleanup,
@@ -104,7 +110,19 @@ def snippets(cfg: dict) -> dict:
     }},
   }};
   return {{ ok: true, installed: "{rev}" }};
-"""),
+"""
+
+    return {
+        "stage.js": wrap("STAGE step. Run with javascript_tool.",
+                         f"{source('cleanup')}\n\n{source('stage')}\n\n  return bvuStage({full});\n"),
+        "assemble.js": wrap("ASSEMBLE step. Run with javascript_tool after every part has been sent with file_upload.",
+                            f"{overrides}\n{source('assemble')}\n\n  return bvuAssemble({full}, OVERRIDES);\n"),
+        "cleanup.js": wrap("CLEANUP step. Run once the site shows its own preview of the video.",
+                           f"{source('cleanup')}\n\n  return bvuCleanup();\n"),
+        "install.js": wrap("INSTALL, once per page load. Adds the functions only; changes nothing else on the page.",
+                           f"{lib}\n\n{register}"),
+        "install.click.js": wrap("INSTALL, click mode only (small), once per page load.",
+                                 f"{click_only(lib)}\n{register}"),
         "stage.call.js": wrap("STAGE step (short; needs install.js).", f"{need}  return C.stage({small});\n"),
         "assemble.call.js": wrap("ASSEMBLE step (short; needs install.js).",
                                  f"  const OVERRIDES = {{}};\n{need}  return C.assembleStaged(\"{cfg['sha256']}\", OVERRIDES);\n"),
@@ -225,8 +243,8 @@ def main() -> None:
     for k, p in enumerate(parts, 1):
         print(f"               part {k}: {p['path']}")
     print("            3) javascript_tool: contents of assemble.js   4) screenshot   5) cleanup.js")
-    print("            several videos on one page: run install.js once, then the short stage.call.js,")
-    print("            assemble.call.js and cleanup.call.js for each video instead")
+    print("            several videos: run install.js once per page load (install.click.js for click mode),")
+    print("            then the short stage.call.js, assemble.call.js and cleanup.call.js for each video instead")
     print(f"            afterwards: python3 {Path(__file__).name} --remove {out}")
 
 

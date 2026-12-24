@@ -87,15 +87,17 @@ picker from opening. Where the upload input lives:
 
 Tested for real on Meta Business Suite only: with the Claude in Chrome extension, a 29.6 MB
 video went over in 4 parts, passed the checks and joined, and the reel form accepted it and
-uploaded to 100% when the click technique was done by hand. Click mode then did the same by
-itself on a second reel, also 4 parts: joined, uploaded to 100% and cleaned up.
+uploaded to 100% when the click technique was done by hand. A second reel (33.1 MB, 4 parts)
+went through with click mode's own code: it clicked, attached, uploaded to 100%, cleaned up,
+and the reel was scheduled. That run used a hand-trimmed copy of `install.js` (comments and the
+other modes removed), so the files as generated have only run on the self-test.
 
 Sites change their pages often; the assemble step finds the input by itself, so the
 table is a guide, not a contract.
 
 ### 3. Stage
 
-Wait until the page has finished loading: a page that is still building itself can wipe the
+Wait until the page has finished loading and the site's upload button shows: a page that is still building itself can wipe the
 box (seen on Meta Business Suite). If the box is gone, run the stage step again.
 
 Read `stage.js` and run its whole contents with `javascript_tool` in that tab. It adds a
@@ -108,7 +110,8 @@ Get the refs of the staging inputs with `find` ("bvu part file inputs") or
 `read_page` with `filter: "interactive"`. Then, for K = 1..N, call `file_upload` once per
 part: `paths: ["<path of part K>"]`, `ref: <ref of "bvu part K of N">`, `origin:` the
 page's origin (for example `https://www.instagram.com`), `tabId:` the tab. One part per
-call, in order, each into its own numbered input. Don't batch parts into one call.
+call, in order, each into its own numbered input. Don't batch parts into one call, and don't
+put the calls in one `browser_batch`: its uploads are counted together against the cap.
 
 If a call fails with a timeout, retry that part once; if it fails again, go back to
 step 1 with a smaller `--chunk-mb` and start over from step 3.
@@ -171,10 +174,14 @@ It only deletes folders it made itself.
 ## Several videos in a row
 
 `assemble.js` is about 15 KB, a lot to paste for every video. For several videos, run
-`install.js` (from any of the parts folders) once in the tab, then use the short files for each video in
+`install.js` (from any of the parts folders) once per page load, then use the short files for each video in
 the same steps: `stage.call.js` (step 3), `assemble.call.js` (step 5, same `OVERRIDES` line)
 and `cleanup.call.js` (step 6). Together they are about 2 KB, and every size and checksum
 check is the same.
+
+For click mode run `install.click.js` instead: the same code without the other modes and the
+comments, about 12 KB instead of 17. It matters where the page reloads after every video, as Meta Business
+Suite does after **Done**: there, install again for each one.
 
 - `step: "install"` — the page was reloaded or is another tab. Run `install.js` again. If it
   happened after the parts were sent, they are gone too: go back to step 3.
