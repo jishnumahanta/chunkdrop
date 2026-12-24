@@ -55,7 +55,7 @@ It isn't tied to one site. It is built for the ways websites usually take a file
 | The site has | ChunkDrop | Local tests | Live |
 |---|---|---|---|
 | A normal upload box, also in a dialog or shadow root | finds it by itself | pass | not yet |
-| An upload box that appears only after a click | clicks the button you name and catches it | pass | Meta Business Suite, 12 of 12 |
+| An upload box that appears only after a click | clicks the button you name and catches it | pass | Meta Business Suite, 11 of 11 |
 | A drag-and-drop area | drops the file on it | pass | not yet |
 
 That is how sites such as Instagram, LinkedIn, X, Threads and YouTube are meant to be covered,
