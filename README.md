@@ -1,60 +1,67 @@
-# ChunkDrop
+<p align="center"><img src="docs/hero.svg" width="100%" alt="ChunkDrop: a 47 MB video is taken apart into six pieces, each goes through a gap labelled 10 MB per call, and the same file is rebuilt inside the web page"></p>
 
-Upload videos and other files bigger than 10 MB through **Claude in Chrome**, at full quality.
+<p align="center"><b>Claude in Chrome can upload 10 MB per call. Your video is bigger. ChunkDrop carries it over in pieces and rebuilds the exact original inside the page.</b></p>
 
-> **Status: early release (0.3.0).** Tested in Chromium 156 with a stand-in for the extension's upload tool, and with the real Claude in Chrome extension on one live site, Meta Business Suite (see [Status and limits](#status-and-limits)). Reports welcome in Issues.
+<p align="center"><a href="#install">Install</a> · <a href="#how-it-works">How it works</a> · <a href="#where-it-works">Where it works</a> · <a href="#status-and-limits">Status and limits</a></p>
 
-Claude in Chrome's `file_upload` tool sends a file's bytes to the browser in one message,
-and that message is capped at 10 MB ([Claude Code docs](https://code.claude.com/docs/en/chrome):
-"a single upload can include up to 10 MB of files in total"). Instagram, LinkedIn, X and
-Threads accept far bigger videos, so the cap stops agents from posting ordinary 1080p
-clips. A request to fix it inside the tool
-([anthropics/claude-code#100103](https://github.com/anthropics/claude-code/issues/100103))
-was closed for inactivity, and the cap is still there. The usual workaround is to re-encode every video under 10 MB,
-which costs quality.
+- **Full quality.** No re-encoding. The site gets the same file, byte for byte.
+- **Checked.** Every piece is matched against its SHA-256 before the file is handed over.
+- **Your normal browser.** It works with the official Claude in Chrome extension: no second extension, no debugger, no extra server.
+- **You press Post.** Claude stops and asks before anything is published.
 
-ChunkDrop is a skill that keeps the original file:
+```
+/plugin install chunkdrop --marketplace jishnumahanta/chunkdrop
+```
 
-1. `prepare_parts.py` splits the video into parts under the cap (8 MiB by default) and
-   records each part's size and SHA-256.
-2. Claude adds temporary file inputs to the page, one per part, and sends each part with
-   its own `file_upload` call. Every call stays under the cap and goes through the tool's
-   normal checks.
-3. A snippet in the page checks every part against its checksum, joins them with
-   `new File([...])`, and gives the file to the site's own upload input (or drop zone).
-   Some sites make that input only when their upload button is clicked; click mode handles those.
-4. The site uploads the file itself, exactly as if you had picked it by hand. Claude
+> **12 of 12 real reels** (29 to 47 MB, 1080x1920) went into Meta Business Suite at full size
+> with this method. Version 0.3.0's own files have passed 35 of 35 local tests and are waiting for
+> their first live run. [Details](#status-and-limits).
+
+## Why it was needed
+
+Claude can open a site, write the post and pick the time. Then it reaches the video, and stops.
+
+Its `file_upload` tool sends a file to the browser in one message, capped at 10 MB
+([Claude Code docs](https://code.claude.com/docs/en/chrome): "a single upload can include up
+to 10 MB of files in total"). My own 1080p reels are 30 to 72 MB. The websites
+accept files that size; only the trip from Claude to the browser is limited.
+
+The usual workaround is to squash the video under 10 MB, which costs quality. A request to
+fix it in the tool ([anthropics/claude-code#100103](https://github.com/anthropics/claude-code/issues/100103))
+was closed for inactivity, and the cap is still there.
+
+## How it works
+
+Think of a wardrobe that won't fit through the door. You don't buy a smaller wardrobe. You
+take it apart, carry the pieces through, and put it back together inside.
+
+<p align="center"><img src="docs/demo.gif" width="720" alt="Frames from the local test page: five pieces of a 38.7 MB video are added one by one, then the page shows the rebuilt video playing, with its size and SHA-256"></p>
+<p align="center"><sub>Frames from a real run on this repo's test page, with captions added and Chrome's DevTools standing in for Claude's upload tool. The pink box is what ChunkDrop adds; it is removed afterwards.</sub></p>
+
+1. **Take it apart.** `prepare_parts.py` splits the file into parts under the cap (8 MiB by
+   default) and records each part's size and SHA-256.
+2. **Carry it over.** Claude adds one temporary file input per part to the page, and sends
+   each part with its own `file_upload` call. Every call stays under the cap and goes
+   through the tool's normal checks.
+3. **Check and rebuild.** A script in the page checks every part, joins them with
+   `new File([...])`, and gives the file to the site's own upload box or drop zone.
+4. **Hand over.** The site uploads the file itself, as if you had picked it by hand. Claude
    stops before **Post / Share** and asks you.
 
-## When to use something else
+## Where it works
 
-Other tools can upload big files too. ChunkDrop is for when you already use the official
-Claude in Chrome extension and want to keep doing so: no second extension, no debugger
-attached to your browser, no re-encoding.
+It isn't tied to one site. It is built for the ways websites usually take a file:
 
-| Tool | Big files | What it needs |
-|---|---|---|
-| ChunkDrop | yes, in parts under the cap | the official Claude in Chrome extension |
-| [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp), [Playwright MCP](https://github.com/microsoft/playwright-mcp) | yes, by local path | its own browser or profile, or remote debugging on yours |
-| [Chrome Control MCP](https://github.com/RandyNorthrup/chrome-control-mcp) | up to 2 GiB by default, in pieces | its own Chrome extension |
-| Official platform APIs and schedulers | yes | API access, or an account with the scheduler |
+| The site has | ChunkDrop | Local tests | Live |
+|---|---|---|---|
+| A normal upload box, also in a dialog or shadow root | finds it by itself | pass | not yet |
+| An upload box that appears only after a click | clicks the button you name and catches it | pass | Meta Business Suite, 12 of 12 |
+| A drag-and-drop area | drops the file on it | pass | not yet |
 
-If one of those already fits your setup, it is less work per upload than ChunkDrop.
-
-## What it runs, and what it sends
-
-- Two local Python 3 scripts (standard library only): `prepare_parts.py` writes the parts
-  and the snippets into `./big-upload-parts/`; `fit_video.py` calls your local `ffmpeg`.
-- Three JavaScript snippets run in the tab you're uploading from, through Claude in
-  Chrome's `javascript_tool`: one adds the temporary inputs, one verifies and joins the
-  parts and attaches the file, one removes the temporary inputs. For several videos on one
-  page, `install.js` (or the smaller `install.click.js`, click mode only) adds the same functions
-  once per page load and each video needs only short calls.
-- In click mode the second snippet also clicks the one button you name. For up to 3 seconds it
-  replaces `click` and `showPicker` on the page's inputs, so that a file input is caught
-  instead of opening the system picker, then puts the originals back, also after an error.
-- Nothing is sent to any server by ChunkDrop. The only upload is the one the site itself
-  makes after the file is in its upload box.
+That is how sites such as Instagram, LinkedIn, X, Threads and YouTube are meant to be covered,
+but only Meta Business Suite has been tested live so far. Tried another one?
+[Tell me how it went](https://github.com/jishnumahanta/chunkdrop/issues), working or not. Videos,
+PDFs, images and archives all go the same way.
 
 ## Install
 
@@ -76,7 +83,6 @@ the session's own folder, and the parts are written to `./big-upload-parts/` the
 > Use the chunkdrop skill to put reel.mp4 into a new Instagram Reel with this caption: ...
 
 Several at once: `prepare_parts.py a.mp4 b.mp4 c.mp4` makes one parts folder for each.
-It isn't only for video: PDFs, images and archives work the same way.
 
 Claude splits the file, opens the composer, sends the parts, joins them in the page,
 checks the site's preview, fills in the caption and waits for your yes before posting.
@@ -109,6 +115,36 @@ The test page shows the name, size, SHA-256 and whether the video plays. The SHA
 match the one `prepare_parts.py` printed. Nothing leaves your computer. For click mode, open
 `http://localhost:8765/selftest.html#layout=click-own`, whose button is **Add video**.
 
+## When to use something else
+
+Other tools can upload big files too. ChunkDrop is for when you already use the official
+Claude in Chrome extension and want to keep doing so: no second extension, no debugger
+attached to your browser, no re-encoding.
+
+| Tool | Big files | What it needs |
+|---|---|---|
+| ChunkDrop | yes, in parts under the cap | the official Claude in Chrome extension |
+| [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp), [Playwright MCP](https://github.com/microsoft/playwright-mcp) | yes, by local path | its own browser or profile, or remote debugging on yours |
+| [Chrome Control MCP](https://github.com/RandyNorthrup/chrome-control-mcp) | up to 2 GiB by default, in pieces | its own Chrome extension |
+| Official platform APIs and schedulers | yes | API access, or an account with the scheduler |
+
+If one of those already fits your setup, it is less work per upload than ChunkDrop.
+
+## What it runs, and what it sends
+
+- Two local Python 3 scripts (standard library only): `prepare_parts.py` writes the parts
+  and the snippets into `./big-upload-parts/`; `fit_video.py` calls your local `ffmpeg`.
+- Three JavaScript snippets run in the tab you're uploading from, through Claude in
+  Chrome's `javascript_tool`: one adds the temporary inputs, one verifies and joins the
+  parts and attaches the file, one removes the temporary inputs. For several videos on one
+  page, `install.js` (or the smaller `install.click.js`, click mode only) adds the same functions
+  once per page load and each video needs only short calls.
+- In click mode the second snippet also clicks the one button you name. For up to 3 seconds it
+  replaces `click` and `showPicker` on the page's inputs, so that a file input is caught
+  instead of opening the system picker, then puts the originals back, also after an error.
+- Nothing is sent to any server by ChunkDrop. The only upload is the one the site itself
+  makes after the file is in its upload box.
+
 ## Status and limits
 
 - **Tested automatically:** 35 of 35 cases pass in headless Chromium 156 on macOS, with the
@@ -117,7 +153,8 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer. For clic
   plays. They cover auto-detect, shadow roots, drop zones, refusing missing or swapped
   parts, click mode (including that the page's own `click` is put back every time), and six
   videos in a row on one page, with a new input each time and with one input reused,
-  and with the page reloading after each video, and pages that wipe the staging box while loading. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
+  with the page reloading after each video, and pages that wipe the staging box while
+  loading. Run `CHROME=/path/to/chrome bash tests/run_tests.sh` to repeat it.
   The first release also passed its 8 cases on Linux (Electron 45) with a 174 MB video.
 - **Tested on a live site:** 12 of 12 reels (29 to 47 MB, 1080x1920) went into Meta Business
   Suite at full size with the real Claude in Chrome extension, in 8 MiB parts. The first was
@@ -151,6 +188,7 @@ match the one `prepare_parts.py` printed. Nothing leaves your computer. For clic
 .claude-plugin/marketplace.json  lets the repo act as its own Claude Code marketplace
 skills/chunkdrop/                the skill: SKILL.md, scripts/, browser/
 tests/                           self-test page and the automated Chrome test
+docs/                            pictures for this page
 ```
 
 ## License

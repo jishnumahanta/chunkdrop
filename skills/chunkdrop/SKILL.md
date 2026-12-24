@@ -165,11 +165,6 @@ progress for the video. Wait for its upload or processing to finish (videos can 
 while; take a screenshot every few seconds). Then run `cleanup.js` to remove the pink box and any
 input that click mode added.
 
-ChunkDrop only delivers the file. If you fill in a caption or other text by script, click
-outside the box afterwards with a real click, then check the site's own preview or saved
-post, not the text box: Meta Business Suite showed pasted captions but had not saved them
-until such a click.
-
 Fill in what the user asked for (caption etc.), show them the final state, and wait for
 their yes before pressing the button that posts or schedules.
 
